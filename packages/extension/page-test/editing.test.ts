@@ -177,39 +177,166 @@ describe("keys", () => {
   });
 });
 
-describe("the cursor at a wrapped line", () => {
+describe("the caret where a paragraph wraps (caret-rules.ts)", () => {
   const para = "The person he spoke to first, he later recalled, was Diana Glampers. He hadn't put nametags in his ambient, like most did, he just remembered her introduction with a kind of startled pleasure that someone would bother to say her whole name aloud at a party like this one, where nobody did.";
   // Wraps after a dash or hyphen with no space (EJ's "a seat —whatever"), and inside a word too long for a line.
   const dashes = "In other people's it might have been a voice, or a change in the lighting, or a virtual butler escorting them to a seat —whatever they wanted the world to look and sound like—using only fabricator-scale hardware, well-known, self-evident, half-remembered, never-to-be-repeated, —and so on— Pneumonoultramicroscopicsilicovolcanoconiosispneumonoultramicroscopicsilicovolcanoconiosis ends it.";
+  // One, two and three spaces hanging where the lines wrap.
+  const text = `# Chapter\n\n${para}\n\n${para.replace(/ /g, "  ")}\n\n${para.replace(/ /g, "   ")}\n\n${dashes}\n`;
+
+  /**
+   * In the page: `press(key, n)` presses a key n times (as key events, through the editor's key
+   * bindings) and returns where the caret is after each press: its place, side (-1 upstream, 1
+   * downstream) and where it is drawn, from the top of the text, as caret.ts draws it.
+   */
+  const HELPERS = `const v = window.highwaterTest.view;
+    const at = () => { const r = v.state.selection.main; const side = r.assoc < 0 ? -1 : 1; const c = v.coordsAtPos(r.head, side);
+      return { head: r.head, anchor: r.anchor, side, x: Math.round(c.left), y: Math.round(c.top + v.scrollDOM.scrollTop) }; };
+    const press = (key, n = 1, mods = {}) => { const out = []; for (let i = 0; i < n; i++) { v.contentDOM.dispatchEvent(new KeyboardEvent("keydown", { key, bubbles: true, cancelable: true, ...mods })); out.push(at()); } return out; };
+    const put = (head, side = 1) => { const S = v.state.selection.constructor; v.dispatch({ selection: S.create([S.cursor(head, side)]) }); };
+    const d = v.state.doc.toString();
+    const wraps = []; for (let p = 1; p < d.length; p++) { const a = v.coordsAtPos(p, -1), b = v.coordsAtPos(p, 1); if (a && b && b.top - a.top > 3 && d[p - 1] !== "\\n") wraps.push(p); }`;
+  interface At {
+    head: number;
+    anchor: number;
+    side: number;
+    x: number;
+    y: number;
+  }
+  const inPage = <T>(e: Awaited<ReturnType<typeof openEditor>>, body: string) => e.page.evaluate(`(() => { ${HELPERS}\n${body} })()`) as Promise<T>;
+  const wrapsOf = (e: Awaited<ReturnType<typeof openEditor>>) => inPage<number[]>(e, "return wraps;");
+
   for (const columnWidth of ["narrow", "medium", "wide"]) {
-    it(`stops at both sides of every wrap, after a space, a dash or a hyphen, or inside a word (${columnWidth} column)`, async () => {
-      const e = await openEditor(`# Chapter\n\n${para}\n\n${para.replace(/ /g, "  ")}\n\n${dashes}\n`, "markdown", { settings: { general: { columnWidth } } });
-      const wraps = await e.evaluate<number[]>(`(v) => { const d = v.state.doc.toString(); const out = [];
-        for (let p = 1; p < d.length; p++) { const a = v.coordsAtPos(p, -1), b = v.coordsAtPos(p, 1); if (a && b && b.top - a.top > 3 && d[p - 1] !== "\\n") out.push(p); } return out; }`);
-      const text = await e.text();
-      expect(wraps.length).toBeGreaterThan(3);
-      // The dash paragraph has wraps after something other than a space at every width.
-      expect(wraps.some((n) => text[n - 1] !== " ")).toBe(true);
-      for (const n of wraps) {
-        await e.select(n - 1);
-        const seen: [number, number][] = [];
-        for (const k of ["ArrowRight", "ArrowRight", "ArrowRight", "ArrowLeft", "ArrowLeft", "ArrowLeft"]) {
-          await e.page.keyboard.press(k);
-          const s = await e.selection();
-          seen.push([s.head, s.assoc]);
+    describe(`${columnWidth} column`, () => {
+      it("→ visits every place once, shows each wrap at the start of the next line, and moves the drawn caret every time", async () => {
+        const e = await openEditor(text, "markdown", { settings: { general: { columnWidth } } });
+        const wraps = await wrapsOf(e);
+        // Every kind of wrap is here: after one, two and three spaces, a dash or hyphen, inside a word.
+        for (const kind of [/[^ ] $/, /[^ ]  $/, /   $/, /[—-]$/, /\w$/]) expect(wraps.some((n) => kind.test(text.slice(n - 3, n))), String(kind)).toBe(true);
+        const walk = await inPage<At[]>(e, "put(0); return [at(), ...press('ArrowRight', d.length)];");
+        expect(walk.map((a) => a.head)).toEqual(Array.from({ length: text.length + 1 }, (_, i) => i));
+        for (const n of wraps) expect(walk[n]!.side, `wrap at ${n}`).toBe(1);
+        for (let i = 1; i < walk.length; i++) expect([walk[i]!.x, walk[i]!.y], `place ${i} after ${JSON.stringify(text.slice(i - 3, i))}`).not.toEqual([walk[i - 1]!.x, walk[i - 1]!.y]);
+        await e.close();
+      });
+
+      it("← walks back through every place the same way, and → then ← returns to where it began", async () => {
+        const e = await openEditor(text, "markdown", { settings: { general: { columnWidth } } });
+        const walk = await inPage<At[]>(e, "put(d.length); return [at(), ...press('ArrowLeft', d.length)];");
+        expect(walk.map((a) => a.head)).toEqual(Array.from({ length: text.length + 1 }, (_, i) => text.length - i));
+        for (let i = 1; i < walk.length; i++) expect([walk[i]!.x, walk[i]!.y]).not.toEqual([walk[i - 1]!.x, walk[i - 1]!.y]);
+        // From every place around every wrap that the arrows reach, → ×k then ← ×k comes back to it.
+        const trips = await inPage<[number, number, At, At][]>(e, `const out = [];
+          for (const n of wraps) for (let p = n - 4; p <= n + 3; p++) for (let k = 1; k <= 4; k++) {
+            put(p, -1); press("ArrowLeft"); press("ArrowRight"); const from = at();
+            press("ArrowRight", k); press("ArrowLeft", k); out.push([p, k, from, at()]); }
+          return out;`);
+        // The side draws nothing different away from a wrap, so where the caret is drawn is compared.
+        // (Drawn after one letter or before the next, a place can differ by a fraction of a pixel.)
+        for (const [p, k, from, back] of trips) {
+          expect([back.head, back.y], `from ${p}, ${k} each way`).toEqual([from.head, from.y]);
+          expect(Math.abs(back.x - from.x)).toBeLessThanOrEqual(1);
         }
-        expect(seen, `wrap at ${n} after ${JSON.stringify(text.slice(n - 3, n))}`).toEqual([
-          [n, -1],
-          [n, 1],
-          [n + 1, -1],
-          [n, 1],
-          [n, -1],
-          [n - 1, 1],
-        ]);
-      }
-      await e.close();
+        await e.close();
+      });
+
+      it("⌘→ goes to the end of the line after its hanging spaces; → from there goes to the next line's start, and ← to the place before", async () => {
+        const e = await openEditor(text, "markdown", { settings: { general: { columnWidth } } });
+        const seen = await inPage<[number, At, At, At, At, At][]>(e, `const out = [];
+          for (const n of wraps) {
+            put(n - 3); const end = press("End")[0]; const again = press("End")[0]; const right = press("ArrowRight")[0];
+            put(n - 3); press("End"); const left = press("ArrowLeft")[0];
+            put(n + 2); const home = press("Home")[0];
+            out.push([n, end, again, right, left, home]); }
+          return out;`);
+        for (const [n, end, again, right, left, home] of seen) {
+          const line1 = (await inPage<At[]>(e, `put(${n - 3}); return [at()];`))[0]!;
+          expect([end.head, end.side, end.y], `End at the wrap at ${n}`).toEqual([n, -1, line1.y]);
+          expect(again, "End again stays").toEqual(end);
+          expect([right.head, right.side], "→ from the line's end").toEqual([n, 1]);
+          expect(right.y).toBeGreaterThan(end.y);
+          expect(left.head, "← from the line's end").toBe(n - 1);
+          expect([home.head, home.side], "Home").toEqual([n, 1]);
+        }
+        await e.close();
+      });
+
+      it("a click past the end of a line lands at its end, after the hanging spaces; a click at a line's start lands there", async () => {
+        const e = await openEditor(text, "markdown", { settings: { general: { columnWidth } } });
+        const wraps = await wrapsOf(e);
+        for (const n of wraps) {
+          await e.evaluate(`(v) => { v.dispatch({ effects: v.constructor.scrollIntoView(${n}, { y: "center" }) }); return null; }`);
+          await e.page.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))));
+          const at = await e.evaluate<{ y: number; y2: number; right: number; left: number }>(`(v) => { const a = v.coordsAtPos(${n - 3}, 1), b = v.coordsAtPos(${n}, 1); const r = v.contentDOM.getBoundingClientRect(); return { y: (a.top + a.bottom) / 2, y2: (b.top + b.bottom) / 2, right: r.right - 2, left: b.left - 2 }; }`);
+          await e.page.mouse.click(at.right, at.y);
+          const s1 = await e.selection();
+          expect([s1.head, s1.assoc], `click past the end of the line before the wrap at ${n}`).toEqual([n, -1]);
+          await e.page.mouse.click(at.left, at.y2);
+          const s2 = await e.selection();
+          expect([s2.head, s2.assoc < 0 ? -1 : 1], `click at the start of the line after the wrap at ${n}`).toEqual([n, 1]);
+        }
+        await e.close();
+      });
     });
   }
+
+  it("draws the caret where the place and side show, past the column's edge after hanging spaces, and hides the browser's", async () => {
+    const e = await openEditor(text, "markdown", { settings: { general: { columnWidth: "narrow" } } });
+    await e.page.locator(".cm-content").focus();
+    const wraps = await wrapsOf(e);
+    expect(await e.page.evaluate(() => getComputedStyle(document.querySelector(".cm-content")!).caretColor)).toBe("rgba(0, 0, 0, 0)");
+    let pastEdge = 0;
+    for (const n of wraps.filter((n) => text.slice(n - 2, n) === "  ")) {
+      for (const [head, side] of [[n - 1, -1], [n, -1], [n, 1]] as const) {
+        const r = await e.page.evaluate(async ([head, side]) => {
+          const v = (window as any).highwaterTest.view;
+          const S = v.state.selection.constructor;
+          v.dispatch({ selection: S.create([S.cursor(head, side)]), scrollIntoView: true });
+          await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
+          const drawn = document.querySelector(".hw-caret")!.getBoundingClientRect();
+          const want = v.coordsAtPos(head, side);
+          const content = v.contentDOM.getBoundingClientRect();
+          const edge = content.right - parseFloat(getComputedStyle(v.contentDOM).paddingRight);
+          return { drawn: [Math.round(drawn.left), Math.round(drawn.top)], want: [Math.round(want.left), Math.round(want.top)], past: drawn.left > edge + 1 };
+        }, [head, side]);
+        expect(Math.abs(r.drawn[0]! - r.want[0]!), `${head} ${side}`).toBeLessThanOrEqual(1);
+        expect(r.drawn[1]).toBe(r.want[1]);
+        if (r.past) pastEdge++;
+      }
+    }
+    expect(pastEdge).toBeGreaterThan(0);
+    // Not while another window is in front.
+    const hidden = () => e.page.evaluate(() => getComputedStyle(document.querySelector(".hw-carets")!).display === "none");
+    expect(await hidden()).toBe(false);
+    await e.page.evaluate(() => { document.hasFocus = () => false; window.dispatchEvent(new Event("blur")); });
+    expect(await hidden()).toBe(true);
+    await e.page.evaluate(() => { document.hasFocus = () => true; window.dispatchEvent(new Event("focus")); });
+    expect(await hidden()).toBe(false);
+    // Not while something else on the page has the focus.
+    await e.page.evaluate(() => document.body.appendChild(document.createElement("input")).focus());
+    await e.page.waitForFunction(() => !document.querySelector(".hw-caret"), undefined, { timeout: 2000 });
+    await e.close();
+  });
+
+  it("⇧→ and ⇧← extend the selection one character a press across every wrap, taking in the hanging spaces", async () => {
+    const e = await openEditor(text, "markdown", { settings: { general: { columnWidth: "narrow" } } });
+    const seen = await inPage<[number, At[], At[]][]>(e, `const out = []; for (const n of wraps) { put(n - 4); const r = press("ArrowRight", 8, { shiftKey: true }); const l = press("ArrowLeft", 8, { shiftKey: true }); out.push([n, r, l]); } return out;`);
+    for (const [n, r, l] of seen) {
+      expect(r.map((a) => [a.anchor, a.head]), `across the wrap at ${n}`).toEqual(Array.from({ length: 8 }, (_, i) => [n - 4, n - 3 + i]));
+      expect(l.map((a) => a.head)).toEqual(Array.from({ length: 8 }, (_, i) => n + 3 - i));
+    }
+    await e.close();
+  });
+
+  it("a word move that ends at a wrap lands at the start of the next line, as the arrows do", async () => {
+    const e = await openEditor(text, "markdown", { settings: { general: { columnWidth: "narrow" } } });
+    const wordMods = process.platform === "darwin" ? "{ altKey: true }" : "{ ctrlKey: true }";
+    const seen = await inPage<[number, At][]>(e, `const out = []; for (const n of wraps) for (let p = n - 12; p < n; p++) { put(p); const a = press("ArrowRight", 1, ${wordMods})[0]; if (a.head === n) out.push([n, a]); } return out;`);
+    // After a dash or hyphen, a word move ends right at the wrap.
+    expect(seen.length).toBeGreaterThan(0);
+    for (const [n, a] of seen) expect(a.side, `word move to the wrap at ${n}`).toBe(1);
+    await e.close();
+  });
 });
 
 describe("a title page in YAML front matter", () => {

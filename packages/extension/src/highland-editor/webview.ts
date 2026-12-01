@@ -35,7 +35,7 @@ import { nextMisspelling, Spelling, spellingMenu, spellingPlugin } from "./spell
 import { idLineGuard, onlyAddsIdLine } from "./id-line.ts";
 import { typewriter } from "./typewriter.ts";
 import { pageKeys, type Keybinding } from "./page-keys.ts";
-import { wrapStops } from "./wrap-stops.ts";
+import { caretRules, withCaretRules } from "./caret.ts";
 import { installTooltips } from "./sidebar/tips.ts";
 import { searchCount } from "./search-count.ts";
 import { withWordRule, wordContextClick, wordDoubleClick } from "./word-moves.ts";
@@ -338,8 +338,8 @@ function start(text: string): void {
         search({ top: true }),
         searchCount,
         keymap.of([{ key: "Mod-;", run: (v) => (void nextMisspelling(v, spelling), true) }]),
-        wrapStops,
-        keymap.of(withWordRule(withoutHighlandKeys([...defaultKeymap, ...historyKeymap, ...searchKeymap, indentWithTab]))),
+        caretRules(),
+        keymap.of(withCaretRules(withWordRule(withoutHighlandKeys([...defaultKeymap, ...historyKeymap, ...searchKeymap, indentWithTab])))),
         wordDoubleClick,
         wordContextClick,
         EditorView.lineWrapping,

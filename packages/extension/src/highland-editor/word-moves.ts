@@ -4,12 +4,14 @@
  * pattern. CodeMirror decides words a character at a time, so on its own it split them at the
  * apostrophe (EJ, 2026-11-28 audit). Here its word commands (⌥← ⌥→ and with ⇧, ⌥⌫ ⌥⌦, ⌃⌥H; Ctrl
  * on other systems) and double-click use the rule; otherwise they behave as CodeMirror's: a move
- * passes spaces, then one run of word or other characters; a line break counts as a space.
+ * passes spaces, then one run of word or other characters; a line break counts as a space. A move
+ * that ends where the paragraph wraps lands as an arrow key does (caret-rules.ts).
  */
 import { EditorSelection, type EditorState, type SelectionRange } from "@codemirror/state";
 import { EditorView, type Command, type KeyBinding } from "@codemirror/view";
 import { cursorGroupBackward, cursorGroupForward, cursorGroupLeft, cursorGroupRight, deleteGroupBackward, deleteGroupForward, selectGroupBackward, selectGroupForward, selectGroupLeft, selectGroupRight } from "@codemirror/commands";
 import { wordCharAt } from "@highwater/parser";
+import { landAt } from "./caret.ts";
 
 type Kind = "word" | "space" | "other";
 
@@ -62,7 +64,7 @@ const move = (forward: boolean, extend: boolean): Command => (view) => {
     sel.ranges.map((r: SelectionRange) => {
       if (extend) return EditorSelection.range(r.anchor, groupEnd(view.state, r.head, forward));
       if (!r.empty) return EditorSelection.cursor(forward ? r.to : r.from);
-      return EditorSelection.cursor(groupEnd(view.state, r.head, forward), forward ? -1 : 1);
+      return landAt(view, groupEnd(view.state, r.head, forward), r.head, "word");
     }),
     sel.mainIndex,
   );

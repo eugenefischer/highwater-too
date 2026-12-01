@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.6.95
+
+- **The caret where a paragraph wraps follows one set of rules** (EJ, approved 2026-12-01; claude/caret-design.md), in place of the fixes for single cases in 0.6.78 and 0.6.90:
+  - → and ← move one character a press. Arriving at a wrap, the caret shows at the start of the next line, in one press, as in Highland: after a space, a dash or a hyphen, or inside a word too long for the line. ← from the start of a line goes to the character before.
+  - Each space hanging past the end of a line is a stop, and the caret visibly moves for it, past the column's edge if need be. Before, it stayed put after a hanging space, so a press seemed to do nothing.
+  - ⌘→ goes to the end of the line as it shows, after any hanging spaces, and stays there if pressed again (it used to go on to the end of the paragraph). ⌘← goes to the line's start.
+  - From the end of a line (after ⌘→, or a click past the end of the line), → goes to the start of the next line, never past it. (Highland skips that place.)
+  - A click past the end of a line lands at its end, after the hanging spaces; a click at a line's start lands there.
+  - ⌥→ and ⌥← land the same way at a wrap. ⇧ with the arrows extends the selection one character a press, hanging spaces included.
+- To show the caret on the right side of a wrap and past the column's edge, the Highwater Editor draws its own caret (the browser's can't): the same colour, blinking, hidden while another window is in front.
 ## 0.6.94
 
 - **Typing works straight away after switching desktops and back** (EJ), without a click. The Focus Log showed the cause: when the window came back, VS Code moved focus away from the page and back within a few milliseconds, and the second time the page had focus but nothing in it did, so key presses reached the page but not the text. Now focus returns to whatever last had it (the text with its selection, the Scratchpad, a filter box) when the window is focused, or at the latest with the first key pressed, which then goes where it should. The Works view does the same. The Focus Log stays for now, in case anything is left.
