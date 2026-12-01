@@ -7,12 +7,15 @@ import type { FromPage, ToPage } from "./messages.ts";
 import { WorksPanel } from "./sidebar/works.ts";
 import { installTooltips } from "./sidebar/tips.ts";
 import { $, type SidebarDeps } from "./sidebar/ui.ts";
+import { keepFocus } from "./keep-focus.ts";
 
 declare function acquireVsCodeApi(): { postMessage(message: FromPage): void };
 const vscode = acquireVsCodeApi();
 const post = (msg: FromPage) => vscode.postMessage(msg);
 
 installTooltips();
+// Focus comes back to the text (or wherever it was) when the window does (keep-focus.ts).
+keepFocus();
 // The panel only posts: the rest of what the editor's sidebar gives its panels is the text's.
 const works = new WorksPanel({ post } as SidebarDeps);
 $("wvopen").onclick = () => post({ type: "worksViewCommand", command: "highwater.open" });

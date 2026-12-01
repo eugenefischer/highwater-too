@@ -40,6 +40,7 @@ import { installTooltips } from "./sidebar/tips.ts";
 import { searchCount } from "./search-count.ts";
 import { withWordRule, wordContextClick, wordDoubleClick } from "./word-moves.ts";
 import { installFocusLog } from "./focus-log-page.ts";
+import { keepFocus } from "./keep-focus.ts";
 
 declare function acquireVsCodeApi(): { postMessage(message: FromPage): void };
 const vscode = acquireVsCodeApi();
@@ -486,6 +487,8 @@ const templateWindow = new TemplateWindow(
 
 // Tooltips on the page's controls (sidebar/tips.ts).
 installTooltips();
+// Focus comes back to the text (or wherever it was) when the window does (keep-focus.ts).
+keepFocus();
 
 // Undo and redo (⌘Z, ⇧⌘Z; Ctrl+Z, Ctrl+Y, Ctrl+Shift+Z elsewhere) run the page's own history,
 // which groups typing as Highland does and holds the Bin's drags and deletions, in the text and

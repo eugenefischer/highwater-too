@@ -1,5 +1,8 @@
 # Changelog
 
+## 0.6.94
+
+- **Typing works straight away after switching desktops and back** (EJ), without a click. The Focus Log showed the cause: when the window came back, VS Code moved focus away from the page and back within a few milliseconds, and the second time the page had focus but nothing in it did, so key presses reached the page but not the text. Now focus returns to whatever last had it (the text with its selection, the Scratchpad, a filter box) when the window is focused, or at the latest with the first key pressed, which then goes where it should. The Works view does the same. The Focus Log stays for now, in case anything is left.
 ## 0.6.93
 
 - **Every save in the Writing History** (EJ): the panel lists the latest 200 and loads 200 more each time it is scrolled to the end, as far back as the history goes; a work's saves in the Works panel do the same. Before, both stopped at 200 without saying so, and Revert and Compare could reach no further back. Revert and Compare now find a save by itself, however old.

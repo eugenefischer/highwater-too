@@ -417,3 +417,54 @@ describe("the focus log (diagnostic)", () => {
     await e.close();
   });
 });
+
+describe("focus coming back", () => {
+  // As the Focus Log showed after a desktop switch: the page's window has focus again, but nothing in it does.
+  const loseElementFocus = (page: import("playwright").Page) =>
+    page.evaluate(() => {
+      (document.activeElement as HTMLElement | null)?.blur();
+      window.dispatchEvent(new Event("blur"));
+    });
+
+  it("returns to the text, with its selection, when the window is focused again", async () => {
+    const e = await openEditor("The cat sat.\n", "markdown");
+    await e.select(4, 7);
+    await loseElementFocus(e.page);
+    expect(await e.evaluate<boolean>("(v) => v.hasFocus")).toBe(false);
+    await e.page.evaluate(() => window.dispatchEvent(new Event("focus")));
+    expect(await e.evaluate<boolean>("(v) => v.hasFocus")).toBe(true);
+    await e.page.keyboard.type("dog");
+    expect(await e.text()).toBe("The dog sat.\n");
+    await e.close();
+  });
+
+  it("returns to the text with the first key pressed, which goes into the text", async () => {
+    const e = await openEditor("The cat sat.\n", "markdown");
+    await e.select(4, 7);
+    await loseElementFocus(e.page);
+    await e.page.keyboard.type("dog");
+    expect(await e.text()).toBe("The dog sat.\n");
+    await e.close();
+  });
+
+  it("returns to the Scratchpad when that had it", async () => {
+    const e = await openEditor("Text.\n", "markdown");
+    await e.post({ type: "showPanel", panel: "scratchpad" });
+    await e.page.click("#scratch");
+    await e.page.keyboard.type("Note");
+    await loseElementFocus(e.page);
+    await e.page.evaluate(() => window.dispatchEvent(new Event("focus")));
+    expect(await e.page.evaluate(() => document.activeElement?.id)).toBe("scratch");
+    await e.close();
+  });
+
+  it("returns to the Works view's filter when that had it", async () => {
+    const v = await openWorksView();
+    await v.post({ type: "works", items: [], mirror: null, computer: "Desk", reveal: "Reveal in Finder" });
+    await v.page.click("#workfilter");
+    await loseElementFocus(v.page);
+    await v.page.evaluate(() => window.dispatchEvent(new Event("focus")));
+    expect(await v.page.evaluate(() => document.activeElement?.id)).toBe("workfilter");
+    await v.close();
+  });
+});
