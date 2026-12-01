@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.6.96
+
+- **Undo in the Scratchpad (and other text boxes) undoes all the typing again** (CI, macOS): since 0.6.95 it could leave the first letter. The editor's drawn caret was taken out of the page when the Scratchpad took the focus, and that ended the Scratchpad's undo step after the letter being typed. Now the caret is hidden without changing the page, and nothing about it changes while the text doesn't have the focus. A test checks that the page is left untouched while something else has the focus, even when the text changes meanwhile; the Scratchpad undo test now logs what happens in the box if it fails.
+
 ## 0.6.95
 
 - **The caret where a paragraph wraps follows one set of rules** (EJ, approved 2026-12-01; claude/caret-design.md), in place of the fixes for single cases in 0.6.78 and 0.6.90:

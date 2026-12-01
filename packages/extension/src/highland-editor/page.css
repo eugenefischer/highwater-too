@@ -105,7 +105,7 @@ body.nav-dragging, body.nav-dragging #navlist .row { cursor: grabbing; }
 /* The caret is drawn by caret.ts, where the text's place and side show (the browser's stops at the column's edge). */
 .hw-drawn-caret .cm-content { caret-color: transparent !important; }
 .hw-carets { pointer-events: none; animation: steps(1) hw-blink 1.2s infinite; }
-.hw-carets.hw-away { display: none; }
+.hw-carets.hw-away, .cm-editor:not(.cm-focused) .hw-carets { display: none; }
 .hw-caret { position: absolute; width: 0; border-left: 1px solid var(--hl-caret); margin-left: -0.5px; }
 @keyframes hw-blink { 50% { opacity: 0; } }
 @keyframes hw-blink2 { 50% { opacity: 0; } }

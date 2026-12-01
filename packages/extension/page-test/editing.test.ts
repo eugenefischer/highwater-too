@@ -142,9 +142,30 @@ describe("undo and redo", () => {
       t.value = "";
       t.focus();
     });
+    // What happens in the box while typing is logged, and shown only if the test fails. It found
+    // what split the typing in 0.6.95: the editor's caret taken out of the page as the box took the
+    // focus (see "changes nothing in the page while something else has the focus").
+    await e.page.evaluate(() => {
+      const t = document.querySelector("textarea")!;
+      const log: string[] = ((window as unknown as { boxLog: string[] }).boxLog = []);
+      const at = () => `${Math.round(performance.now())}ms`;
+      const where = () => `active=${(document.activeElement as HTMLElement | null)?.tagName ?? "none"} sel=${t.selectionStart}-${t.selectionEnd} value=${JSON.stringify(t.value)}`;
+      window.addEventListener("keydown", (ev) => log.push(`${at()} keydown ${ev.metaKey ? "Meta+" : ""}${ev.ctrlKey ? "Ctrl+" : ""}${ev.key} ${where()}`), true);
+      t.addEventListener("beforeinput", (ev) => log.push(`${at()} beforeinput ${ev.inputType} ${JSON.stringify(ev.data)} ${where()}`));
+      t.addEventListener("input", (ev) => log.push(`${at()} input ${(ev as InputEvent).inputType} ${where()}`));
+      for (const type of ["focus", "blur"]) t.addEventListener(type, () => log.push(`${at()} ${type} ${where()}`));
+      for (const type of ["focusin", "focusout"]) document.addEventListener(type, (ev) => log.push(`${at()} ${type} ${(ev.target as HTMLElement).tagName}${(ev.target as HTMLElement).className ? "." + (ev.target as HTMLElement).className : ""}`), true);
+      for (const type of ["blur", "focus"]) window.addEventListener(type, (ev) => ev.target === window && log.push(`${at()} window ${type}`));
+      document.addEventListener("selectionchange", () => log.push(`${at()} selectionchange ${where()}`));
+    });
     await e.page.keyboard.type("scratch", { delay: 20 });
     await e.page.keyboard.press(`${mod}+z`);
-    expect(await e.page.evaluate(() => document.querySelector("textarea")!.value)).toBe("");
+    const box = () => e.page.evaluate(() => document.querySelector("textarea")!.value);
+    const afterUndo = await box();
+    // What a second ⌘Z takes away, when the first didn't take it all.
+    if (afterUndo !== "") await e.page.keyboard.press(`${mod}+z`);
+    const report = [`after one undo: ${JSON.stringify(afterUndo)}, after two: ${JSON.stringify(await box())}`, ...(await e.page.evaluate(() => (window as unknown as { boxLog: string[] }).boxLog)), `posted: ${(await e.posted()).map((m) => m.type).join(", ")}`].join("\n");
+    expect(afterUndo, report).toBe("");
     expect(await e.text()).toBe("Text.\n");
     expect((await e.forwarded()).filter((k) => /\+z$/.test(k))).toEqual([]);
     await e.close();
@@ -314,7 +335,43 @@ describe("the caret where a paragraph wraps (caret-rules.ts)", () => {
     expect(await hidden()).toBe(false);
     // Not while something else on the page has the focus.
     await e.page.evaluate(() => document.body.appendChild(document.createElement("input")).focus());
-    await e.page.waitForFunction(() => !document.querySelector(".hw-caret"), undefined, { timeout: 2000 });
+    await e.page.waitForFunction(() => getComputedStyle(document.querySelector(".hw-carets")!).display === "none", undefined, { timeout: 2000 });
+    await e.close();
+  });
+
+  it("changes nothing in the page while something else has the focus (it ended the Scratchpad's undo step, 0.6.95)", async () => {
+    const e = await openEditor(text, "markdown", { settings: { general: { columnWidth: "narrow" } } });
+    await e.page.locator(".cm-content").focus();
+    await e.select(40);
+    await e.page.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))));
+    const changes = await e.page.evaluate(async () => {
+      const layer = document.querySelector(".hw-carets")!;
+      const seen: string[] = [];
+      new MutationObserver((ms) => ms.forEach((m) => seen.push(`${m.type} ${m.attributeName ?? ""} ${(m.target as HTMLElement).className}: ${m.oldValue} → ${(m.target as HTMLElement).getAttribute("style")}`))).observe(layer, { subtree: true, childList: true, attributes: true, attributeOldValue: true });
+      const box = document.body.appendChild(document.createElement("textarea"));
+      box.focus();
+      const frames = () => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
+      await frames();
+      // The text changes meanwhile (as from the extension), moving where the caret would be.
+      const v = (window as unknown as { highwaterTest: { view: { dispatch(s: object): void } } }).highwaterTest.view;
+      v.dispatch({ changes: { from: 0, insert: "More words. " } });
+      await frames();
+      await new Promise((r) => setTimeout(r, 100));
+      return seen;
+    });
+    expect(changes).toEqual([]);
+    // Back in the text, the caret shows again where the text now puts it.
+    await e.page.locator(".cm-content").focus();
+    await e.page.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))));
+    const r = await e.page.evaluate(() => {
+      const v = (window as unknown as { highwaterTest: { view: { state: { selection: { main: { head: number } } }; coordsAtPos(p: number, s: number): { left: number; top: number } } } }).highwaterTest.view;
+      const c = v.coordsAtPos(v.state.selection.main.head, 1);
+      const d = document.querySelector(".hw-caret")!.getBoundingClientRect();
+      return { shown: getComputedStyle(document.querySelector(".hw-carets")!).display !== "none", dx: Math.abs(d.left - c.left), dy: Math.abs(d.top - c.top) };
+    });
+    expect(r.shown).toBe(true);
+    expect(r.dx).toBeLessThanOrEqual(1);
+    expect(r.dy).toBeLessThanOrEqual(1);
     await e.close();
   });
 

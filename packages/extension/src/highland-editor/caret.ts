@@ -132,14 +132,18 @@ function base(view: EditorView): { left: number; top: number } {
 }
 
 /**
- * The caret, drawn at its place on its side: one for each empty selection, while the text has the
- * focus and the window is in front. It blinks, starting again at each move or edit.
+ * The caret, drawn at its place on its side: one for each empty selection. It blinks, starting again
+ * at each move or edit. Without the focus (or with another window in front) it is hidden by the
+ * stylesheet, and nothing here touches the page: taking the caret out when the Scratchpad took the
+ * focus ended the Scratchpad's undo step after its first letter (CI, 0.6.95).
  */
+const drawn = new WeakMap<EditorView, readonly RectangleMarker[]>();
 const drawnCaret = layer({
   above: true,
   class: "hw-carets",
   markers(view) {
-    if (view.root.activeElement !== view.contentDOM) return [];
+    // CodeMirror redraws layers whenever its layout changes; without the focus, the caret stays as it was.
+    if (view.root.activeElement !== view.contentDOM) return drawn.get(view) ?? [];
     const b = base(view);
     const max = view.scrollDOM.scrollLeft + view.scrollDOM.clientWidth - 2;
     const out: RectangleMarker[] = [];
@@ -149,11 +153,14 @@ const drawnCaret = layer({
       if (!c) continue;
       out.push(new RectangleMarker("hw-caret", Math.min((c.left - b.left) / view.scaleX, max), (c.top - b.top) / view.scaleY, null, (c.bottom - c.top) / view.scaleY));
     }
+    drawn.set(view, out);
     return out;
   },
   update(update, dom) {
-    if (update.transactions.some((tr) => tr.selection || tr.docChanged)) dom.style.animationName = dom.style.animationName === "hw-blink" ? "hw-blink2" : "hw-blink";
-    return update.docChanged || update.selectionSet || update.focusChanged || update.geometryChanged || update.viewportChanged;
+    // Redrawn only while the text has the focus, and when it gets it back.
+    if (update.view.root.activeElement !== update.view.contentDOM) return false;
+    if (update.focusChanged || update.transactions.some((tr) => tr.selection || tr.docChanged)) dom.style.animationName = dom.style.animationName === "hw-blink" ? "hw-blink2" : "hw-blink";
+    return update.focusChanged || update.docChanged || update.selectionSet || update.geometryChanged || update.viewportChanged;
   },
   mount(dom) {
     // The browser's caret hides while another window is in front; so does this one.
