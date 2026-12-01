@@ -1,7 +1,8 @@
-import { mkdtempSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
-import { dirname, join } from "node:path";
-import { fileURLToPath, pathToFileURL } from "node:url";
+import { readFile } from "node:fs/promises";
+import { createServer } from "node:http";
+import type { AddressInfo } from "node:net";
+import { dirname, extname, join } from "node:path";
+import { fileURLToPath } from "node:url";
 import { chromium, type Browser, type Page } from "playwright";
 import { BACKUP_DEFAULTS } from "../src/highland-editor/backup-settings.ts";
 import { DOCUMENT_DEFAULTS } from "../src/highland-editor/document-settings.ts";
@@ -59,21 +60,64 @@ window.addEventListener("keydown", (e) => {
 });
 </script>`;
 
+/**
+ * The pages and dist/ are served over http from this computer (127.0.0.1), as a webview serves
+ * them, not opened as files: Chromium refuses fetch() and dynamic import() from file: pages, so the
+ * spelling dictionary and pdf.js would not load.
+ */
+let server: { base: string; pages: Map<string, string>; close(): Promise<void> } | null = null;
+const TYPES: Record<string, string> = { ".js": "text/javascript", ".mjs": "text/javascript", ".css": "text/css", ".ttf": "font/ttf", ".otf": "font/otf", ".json": "application/json" };
+
+async function serve(): Promise<{ base: string; pages: Map<string, string> }> {
+  if (server) return server;
+  const pages = new Map<string, string>();
+  const s = createServer((req, res) => {
+    const path = decodeURIComponent((req.url ?? "/").split("?")[0]!);
+    const page = pages.get(path);
+    if (page !== undefined) {
+      res.writeHead(200, { "content-type": "text/html; charset=utf-8" });
+      return void res.end(page);
+    }
+    if (path.startsWith("/dist/") && !path.includes("..")) {
+      return void readFile(join(dist, path.slice("/dist/".length))).then(
+        (body) => {
+          res.writeHead(200, { "content-type": TYPES[extname(path)] ?? "application/octet-stream" });
+          res.end(body);
+        },
+        () => {
+          res.writeHead(404);
+          res.end();
+        },
+      );
+    }
+    res.writeHead(404);
+    res.end();
+  });
+  await new Promise<void>((r) => s.listen(0, "127.0.0.1", r));
+  const base = `http://127.0.0.1:${(s.address() as AddressInfo).port}`;
+  server = { base, pages, close: () => new Promise<void>((r) => s.close(() => r())) };
+  return server;
+}
+
 async function harnessFile(): Promise<string> {
   if (file) return file;
-  const url = (x: string) => pathToFileURL(join(dist, x)).href;
+  const { base, pages } = await serve();
+  const url = (x: string) => `${base}/dist/${x}`;
   let html = await pageHtml({ cspSource: "", nonce: "n", script: url("highland-editor.js"), spellWorker: url("spell-worker.js"), font: (x: string) => url(`fonts/${x}`), pdfjs: (x: string) => url(`pdfjs/${x}`), dict: (x: string) => url(`dictionary-en/${x}`) });
   html = html.replace(/<meta http-equiv="Content-Security-Policy"[^>]*>/, "");
   html = html.replace("<head>", `<head>${STAND_IN}`);
-  const dir = mkdtempSync(join(tmpdir(), "highwater-page-"));
-  file = join(dir, "page.html");
-  writeFileSync(file, html);
+  pages.set("/page.html", html);
+  file = `${base}/page.html`;
   return file;
 }
 
 export async function closeBrowser(): Promise<void> {
   await browser?.close();
   browser = null;
+  await server?.close();
+  server = null;
+  file = null;
+  worksFile = null;
 }
 
 /** Opens the page with the text, as the extension does: settings, then init. */
@@ -82,7 +126,7 @@ export async function openEditor(text: string, mode: Mode, o: { width?: number; 
   const page = await browser.newPage({ viewport: { width: o.width ?? 1100, height: 700 } });
   const errors: string[] = [];
   page.on("pageerror", (e) => errors.push(String(e)));
-  await page.goto(pathToFileURL(await harnessFile()).href);
+  await page.goto(await harnessFile());
   const post = (m: ToPage) => page.evaluate((msg) => window.postMessage(msg, "*"), m as unknown as object);
   await post({
     type: "settings",
@@ -124,16 +168,17 @@ let worksFile: string | null = null;
 /** The Works view's page (works-view-html.ts and the built dist/works-view.js), as VS Code's sidebar shows it, `width` wide. */
 export async function openWorksView(o: { width?: number; height?: number } = {}): Promise<WorksViewPage> {
   if (!worksFile) {
-    let html = await pageHtml({ cspSource: "", nonce: "n", script: pathToFileURL(join(dist, "works-view.js")).href }, "works-view-html.ts", "worksViewHtml");
+    const { base, pages } = await serve();
+    let html = await pageHtml({ cspSource: "", nonce: "n", script: `${base}/dist/works-view.js` }, "works-view-html.ts", "worksViewHtml");
     html = html.replace(/<meta http-equiv="Content-Security-Policy"[^>]*>/, "").replace("<head>", `<head>${STAND_IN}`);
-    worksFile = join(mkdtempSync(join(tmpdir(), "highwater-works-")), "works.html");
-    writeFileSync(worksFile, html);
+    pages.set("/works.html", html);
+    worksFile = `${base}/works.html`;
   }
   browser ??= await chromium.launch(process.env.HIGHWATER_CHROMIUM ? { executablePath: process.env.HIGHWATER_CHROMIUM } : {});
   const page = await browser.newPage({ viewport: { width: o.width ?? 300, height: o.height ?? 600 } });
   const errors: string[] = [];
   page.on("pageerror", (e) => errors.push(String(e)));
-  await page.goto(pathToFileURL(worksFile).href);
+  await page.goto(worksFile);
   return {
     page,
     post: (m) => page.evaluate((msg) => window.postMessage(msg, "*"), m as unknown as object),

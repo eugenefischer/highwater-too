@@ -190,3 +190,35 @@ export function faintDragImage(e: DragEvent, text: string): void {
   // The picture is taken now; the element itself can go.
   requestAnimationFrame(() => ghost.remove());
 }
+
+/**
+ * A list read a page at a time (the Writing History, a work's saves): when it is scrolled to within
+ * a little of its end, or is too short to scroll, and older items remain, asks for the next page,
+ * once until the list is shown again (`reset`, with whether older items still remain).
+ */
+export function loadOlderAtEnd(scroller: HTMLElement, load: () => void): { reset(more: boolean): void } {
+  let more = false;
+  let asked = false;
+  const check = () => {
+    if (!more || asked || !scroller.isConnected) return;
+    if (scroller.scrollHeight - scroller.scrollTop - scroller.clientHeight > 200) return;
+    asked = true;
+    load();
+  };
+  scroller.addEventListener("scroll", check, { passive: true });
+  return {
+    reset(m: boolean) {
+      more = m;
+      asked = false;
+      requestAnimationFrame(check);
+    },
+  };
+}
+
+/** The row at the end of a list read a page at a time, while older items remain. */
+export function olderRow(): HTMLElement {
+  const row = document.createElement("div");
+  row.className = "sb-row-detail sb-older";
+  row.textContent = "Loading older saves…";
+  return row;
+}

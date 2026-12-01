@@ -166,7 +166,7 @@ export function spellingPlugin(spelling: Spelling) {
           if (to <= from) continue;
           last = to;
           for (const w of spelling.words(doc.sliceString(from, to), from)) {
-            if (w.to === head && v.hasFocus) continue; // still being typed
+            if (w.to === head && v.state.selection.main.empty && v.hasFocus) continue; // still being typed (a selected word is not)
             if (spelling.bad(w.text)) {
               this.bad.push(w);
               ranges.push(misspelled.range(w.from, w.to));

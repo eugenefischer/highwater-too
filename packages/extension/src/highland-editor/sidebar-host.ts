@@ -15,7 +15,7 @@ import { worksHost } from "./works-host.ts";
 import { assetMarkdown, binDetail, binLabel } from "../syntax/workspace.ts";
 import type { BundleStore } from "../store.ts";
 import { pageForm } from "./offsets.ts";
-import { postTo, type FromPage, type ToPage } from "./messages.ts";
+import { postTo, SAVES_PAGE, type FromPage, type ToPage } from "./messages.ts";
 import { NAVIGATOR_TYPES, type NavigatorFilters } from "../syntax/navigator.ts";
 import { debounce } from "../debounce.ts";
 
@@ -144,13 +144,15 @@ export function sidebarHost(context: vscode.ExtensionContext, store: () => Bundl
 
   // Writing History: this document's saves, newest first, with the state of its recording and the
   // mirror for the panel's foot, and the actions for its gear menu.
+  // How many saves the list holds: a page more each time it is scrolled to the end.
+  let historyShown = SAVES_PAGE;
   const sendHistory = async () => {
     const k = bundle() ?? plain();
     const name = k ? basename(k) : "";
     const config = vscode.workspace.getConfiguration("highwater");
     const remote = !!config.get<string>("historyRemote", "").trim();
     const mirror = historyApi?.mirror();
-    const { state, commits } = historyApi && k ? await historyApi.saves(k).catch(() => ({ state: "none" as const, commits: [] })) : { state: "none" as const, commits: [] };
+    const { state, commits, more } = historyApi && k ? await historyApi.saves(k, historyShown).catch(() => ({ state: "none" as const, commits: [], more: false })) : { state: "none" as const, commits: [], more: false };
     const off = !config.get<boolean>("writingHistory", true);
     const note = !k
       ? "Save the document to start its writing history."
@@ -175,6 +177,7 @@ export function sidebarHost(context: vscode.ExtensionContext, store: () => Bundl
       title: name,
       note,
       saves,
+      more,
       state: off ? "off" : state,
       document: !!k,
       mirror: remote && mirror ? { at: mirror.at?.getTime() ?? null, error: mirror.error, signIn: mirror.signIn, busy: mirror.busy } : null,
@@ -188,7 +191,7 @@ export function sidebarHost(context: vscode.ExtensionContext, store: () => Bundl
     const k = bundle() ?? plain();
     if (!k || !historyApi) return;
     try {
-      const when = at ?? (await historyApi.saves(k)).commits.find((c) => c.hash === hash)?.date ?? new Date();
+      const when = at ?? (await historyApi.save(k, hash))?.date ?? new Date();
       post({ type: "compare", hash, at: when.getTime(), base: pageForm(await historyApi.saveText(hash)) });
     } catch (e) {
       void vscode.window.showErrorMessage(`Could not read that save: ${(e as Error).message}`);
@@ -283,7 +286,10 @@ export function sidebarHost(context: vscode.ExtensionContext, store: () => Bundl
         if (item) void vscode.commands.executeCommand("highwater.assets.open", item);
       }
       else if (msg.type === "historyCompare" && typeof msg.hash === "string") void compareInPage(msg.hash);
-      else if (msg.type === "historyRevert" && typeof msg.hash === "string") {
+      else if (msg.type === "historyOlder") {
+        historyShown += SAVES_PAGE;
+        void sendHistory();
+      } else if (msg.type === "historyRevert" && typeof msg.hash === "string") {
         const k = bundle() ?? plain();
         // Reverted (not cancelled): a comparison with that save ends, back to the text.
         if (k && historyApi) void historyApi.revert(k, msg.hash).then((done) => done && post({ type: "compareEnd" }));

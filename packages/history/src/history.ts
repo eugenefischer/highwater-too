@@ -412,10 +412,28 @@ export class History {
     return this.#branchLog(entry.branch, limit);
   }
 
+  /**
+   * One of a document's saves, by its hash, however far back it is (lists of saves are read a page
+   * at a time); null if it isn't one of this document's.
+   */
+  async save(id: string, hash: string): Promise<CommitInfo | null> {
+    const entry = existsSync(this.repo) ? (await this.#load()).documents[id] : undefined;
+    if (!entry || !/^[0-9a-f]{7,64}$/i.test(hash)) return null;
+    const onBranch = await git(this.repo, ["merge-base", "--is-ancestor", hash, `refs/heads/${entry.branch}`]).then(
+      () => true,
+      () => false,
+    );
+    return onBranch ? ((await this.#commits(["-1", hash]))[0] ?? null) : null;
+  }
+
   async #branchLog(branch: string, limit: number): Promise<CommitInfo[]> {
     if (!existsSync(this.repo)) return [];
+    return this.#commits([`-${limit}`, `refs/heads/${branch}`]);
+  }
+
+  async #commits(range: string[]): Promise<CommitInfo[]> {
     const format = `%H%x00%aI%x00%s%x00%(trailers:key=${FORM_TRAILER},valueonly,separator=)%x00%(trailers:key=${FILE_TRAILER},valueonly,separator=)%x1e`;
-    const out = await git(this.repo, ["log", `-${limit}`, `--format=${format}`, `refs/heads/${branch}`, "--"]).catch(() => "");
+    const out = await git(this.repo, ["log", `--format=${format}`, ...range, "--"]).catch(() => "");
     return out
       .split("\x1e")
       .map((l) => l.replace(/^\n/, ""))

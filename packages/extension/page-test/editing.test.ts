@@ -364,3 +364,56 @@ describe("hidden elements", () => {
     await v.close();
   });
 });
+
+describe("the right-click menu", () => {
+  const text = "She says don’t go, O'BRIEN.\n";
+  const rightClick = async (e: Awaited<ReturnType<typeof openEditor>>, at: number) => {
+    const box = await e.evaluate<{ x: number; y: number }>(`(v) => { const a = v.coordsAtPos(${at}, 1), b = v.coordsAtPos(${at + 1}, -1); return { x: (a.left + b.left) / 2, y: (a.top + a.bottom) / 2 }; }`);
+    await e.page.mouse.click(box.x, box.y, { button: "right" });
+  };
+  const selected = async (e: Awaited<ReturnType<typeof openEditor>>) => {
+    const s = await e.selection();
+    return text.slice(Math.min(s.anchor, s.head), Math.max(s.anchor, s.head));
+  };
+
+  it("is shown over the text by VS Code, marked as the text's", async () => {
+    const e = await openEditor(text, "markdown");
+    expect(await e.page.evaluate(() => JSON.parse(document.getElementById("editor")!.dataset.vscodeContext!))).toEqual({ webviewSection: "text" });
+    await e.close();
+  });
+
+  it("selects the word under the pointer first, by the word rule, as on a Mac, and keeps a selection clicked inside", async () => {
+    const e = await openEditor(text, "markdown");
+    await rightClick(e, text.indexOf("don’t") + 1);
+    expect(await selected(e)).toBe("don’t");
+    await rightClick(e, text.indexOf("O'BRIEN") + 3);
+    expect(await selected(e)).toBe("O'BRIEN");
+    await e.select(4, 14);
+    await rightClick(e, 6);
+    expect(await selected(e)).toBe("says don’t");
+    await e.close();
+  });
+
+  it("still offers spelling guesses on a misspelled word", async () => {
+    const e = await openEditor("The cat sat on teh mat.\n", "markdown");
+    await e.post({ type: "spelling", on: true, words: [] });
+    await e.page.waitForSelector(".hl-misspelled", { timeout: 15_000 });
+    await rightClick(e, "The cat sat on teh mat.".indexOf("teh") + 1);
+    await e.page.waitForSelector(".hl-spellmenu");
+    await e.close();
+  });
+});
+
+describe("the focus log (diagnostic)", () => {
+  it("reports focus and the first key presses, by kind only, never the letters typed", async () => {
+    const e = await openEditor("Text.\n", "markdown");
+    await e.page.evaluate(() => { window.dispatchEvent(new Event("blur")); window.dispatchEvent(new Event("focus")); });
+    await e.page.keyboard.type("q");
+    const lines = (await e.posted()).filter((m) => m.type === "focusLog").map((m) => (m as { text: string }).text);
+    expect(lines.some((l) => l.startsWith("page window blur"))).toBe(true);
+    expect(lines.some((l) => l.startsWith("page window focus"))).toBe(true);
+    expect(lines.some((l) => l.startsWith("page keydown (a character)"))).toBe(true);
+    expect(lines.join("\n")).not.toMatch(/\bq\b/);
+    await e.close();
+  });
+});

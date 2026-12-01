@@ -1,5 +1,5 @@
 import type { HistoryMessage, HistorySave, MenuItem } from "../messages.ts";
-import { $, button, dayHeading, openHelp, openMenu, shortWhen, type SidebarDeps } from "./ui.ts";
+import { $, button, dayHeading, loadOlderAtEnd, olderRow, openHelp, openMenu, shortWhen, type SidebarDeps } from "./ui.ts";
 import { COMPARE_ICON, REVERT_ICON } from "./icons.ts";
 import { HISTORY_HELP } from "./help.ts";
 
@@ -18,8 +18,11 @@ export class HistoryPanel {
   /** The save being compared in the page, if any (outlined). */
   #compared: string | null = null;
   #menu: MenuItem[] = [];
+  /** The list is read a page at a time: scrolled to its end, it asks for older saves. */
+  readonly #older: { reset(more: boolean): void };
 
   constructor(private readonly deps: SidebarDeps) {
+    this.#older = loadOlderAtEnd($("histscroll"), () => deps.post({ type: "historyOlder" }));
     const run = (command: string) => deps.post({ type: "historyCommand", command });
     $("histexport").onclick = () => run("highwater.exportHistory");
     const help = $("histhelp");
@@ -104,8 +107,10 @@ export class HistoryPanel {
       });
       rows.push(row);
     }
+    if (msg.more) rows.push(olderRow());
     this.#list.replaceChildren(...rows);
     this.#mark();
+    this.#older.reset(msg.more);
   }
 
   /** No save selected (on leaving the panel, Escape, or a click beside the saves). */

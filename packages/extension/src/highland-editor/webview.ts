@@ -38,12 +38,14 @@ import { pageKeys, type Keybinding } from "./page-keys.ts";
 import { wrapStops } from "./wrap-stops.ts";
 import { installTooltips } from "./sidebar/tips.ts";
 import { searchCount } from "./search-count.ts";
-import { withWordRule, wordDoubleClick } from "./word-moves.ts";
+import { withWordRule, wordContextClick, wordDoubleClick } from "./word-moves.ts";
+import { installFocusLog } from "./focus-log-page.ts";
 
 declare function acquireVsCodeApi(): { postMessage(message: FromPage): void };
 const vscode = acquireVsCodeApi();
 // The page was given focus: the extension closes VS Code's Highwater Too sidebar if it is open.
 window.addEventListener("focus", () => vscode.postMessage({ type: "pageFocus" }));
+
 
 /** Marks transactions that came from the extension, so they are not sent back. */
 const remote = Annotation.define<boolean>();
@@ -275,6 +277,8 @@ let showInvisibles = false;
 const invisibleMarks = (on: boolean) => (on ? [highlightWhitespace(), lineEnds] : []);
 
 let view: EditorView | null = null;
+// DIAGNOSTIC (0.6.93): what happens to focus, for the Focus Log (focus-log-page.ts).
+installFocusLog((msg) => vscode.postMessage(msg), () => view);
 
 /** Where a Bin item or image dropped at the pointer goes: exactly there, mid-sentence if so (as Highland). */
 function dropPlace(v: EditorView, e: DragEvent): number {
@@ -336,6 +340,7 @@ function start(text: string): void {
         wrapStops,
         keymap.of(withWordRule(withoutHighlandKeys([...defaultKeymap, ...historyKeymap, ...searchKeymap, indentWithTab]))),
         wordDoubleClick,
+        wordContextClick,
         EditorView.lineWrapping,
         // A Bin item or an image dropped from the sidebar goes in exactly where it is let go, as in
         // Highland, with a caret showing the place while it is dragged.

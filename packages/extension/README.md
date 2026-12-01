@@ -37,6 +37,7 @@ Your script appears in a page-width column of Courier Prime, as in Highland 2. E
 - **Writing keys:** Highland's (see [Shortcuts](#keyboard-shortcuts)).
 - **Completion:** in a screenplay, start a line in capitals and the characters who already speak are offered, most frequent first. You're also offered scene-heading prefixes and transitions, the script's locations after `INT.` or `EXT.`, and times of day after ` - `.
 - **Markers:** ⌃M inserts one. ⌃⌥M jumps to the next.
+- **Right-click menu:** right-click a word to select it, as on a Mac, then choose **Look Up** (the Dictionary app), **Search with Google**, **Cut to Bin** or **Copy to Bin**, **Format** (bold, italic, underline), **Transformations** (upper or lower case) or **Speech**, beside Cut, Copy and Paste. (macOS's own menu items, such as Services and Writing Tools, aren't available in VS Code.)
 - **Check Spelling While Typing** (the editor's ⋯ menu; **Stop Checking Spelling** turns it off): American English, off by default. Misspelled words get red dots underneath. Right-click for suggestions, **Ignore** or **Learn Spelling**. ⌘; goes to the next misspelling.
 - **Paragraph numbers, Go to Paragraph, Show Invisibles and Show Page Breaks:** as in Highland. The editor's ⋯ menu offers Show or Hide for each, whichever applies. Show Page Breaks marks where each printed page starts with a short line and the page number in the right margin; it catches up a second after you stop typing.
 - **Typewriter Scrolling** (**Enable Typewriter Scrolling** in the editor's ⋯ menu): the line you're typing stays one line below the middle of the editor, for every document. Typing, Return and deleting bring it back there; clicking, the arrow keys and scrolling don't.
@@ -112,7 +113,7 @@ Every save is recorded in a git repository on your computer, as a record of how 
 - **When:** every save, whether ⌘S or an autosave. Documents save themselves every 10 minutes while they have unsaved changes; **Settings… → Backup** changes that (only ⌘S, when you stop typing for a number of seconds you choose, or every 3 to 60 minutes).
 - **Where:** one repository for all your writing, in your system's application-data folder, with one branch per work. **Settings… → Backup** moves it (History Folder → Set…). Avoid folders synced by Dropbox, iCloud and the like, which can damage git repositories.
 
-**In the Writing History panel**, select a save to see two buttons:
+**In the Writing History panel**, the latest saves are listed first; scroll to the end and older ones load, as far back as the history goes. Select a save to see two buttons:
 
 - **Compare** marks what has changed since the save in your text: added text in green, removed text in red and struck through. ‹ and › at the top move between changes. The text can’t be changed while comparing: double-click a spot to stop and edit there, or press **Done** or Escape. **Revert** in the bar goes back to the save and stops comparing.
 - **Revert** puts that save's text, Bin and Scratchpad back and saves the document. The revert is recorded as a save, so nothing is removed from the history.

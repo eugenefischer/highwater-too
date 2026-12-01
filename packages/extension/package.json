@@ -2,7 +2,7 @@
   "name": "highwater-too",
   "displayName": "Highwater Too",
   "description": "Write screenplays and manuscripts in .highland files, with preview and PDF export, plus a git writing history.",
-  "version": "0.6.92",
+  "version": "0.6.93",
   "private": true,
   "publisher": "eugenefischer",
   "license": "MIT",
@@ -434,6 +434,31 @@
       {
         "command": "highwater.titlePageToHighland",
         "title": "Convert Title Page to Highland Style",
+        "category": "Highwater Too"
+      },
+      {
+        "command": "highwater.showFocusLog",
+        "title": "Show Focus Log (diagnostic)",
+        "category": "Highwater Too"
+      },
+      {
+        "command": "highwater.lookUp",
+        "title": "Look Up",
+        "category": "Highwater Too"
+      },
+      {
+        "command": "highwater.searchWeb",
+        "title": "Search with Google",
+        "category": "Highwater Too"
+      },
+      {
+        "command": "highwater.startSpeaking",
+        "title": "Start Speaking",
+        "category": "Highwater Too"
+      },
+      {
+        "command": "highwater.stopSpeaking",
+        "title": "Stop Speaking",
         "category": "Highwater Too"
       }
     ],
@@ -1829,6 +1854,22 @@
         {
           "command": "highwater.titlePageToHighland",
           "when": "activeCustomEditorId == 'highwater.highlandEditor' && highwater.docLang == highland-markdown"
+        },
+        {
+          "command": "highwater.lookUp",
+          "when": "activeCustomEditorId == 'highwater.highlandEditor' && isMac"
+        },
+        {
+          "command": "highwater.searchWeb",
+          "when": "activeCustomEditorId == 'highwater.highlandEditor'"
+        },
+        {
+          "command": "highwater.startSpeaking",
+          "when": "activeCustomEditorId == 'highwater.highlandEditor' && isMac"
+        },
+        {
+          "command": "highwater.stopSpeaking",
+          "when": "isMac"
         }
       ],
       "explorer/context": [
@@ -1972,6 +2013,77 @@
           "command": "highwater.copyToBin",
           "when": "editorHasSelection && resourceScheme =~ /^(highland|file)$/ && editorLangId =~ /^highland-(fountain|markdown|plain)$/",
           "group": "9_cutcopypaste@11"
+        }
+      ],
+      "webview/context": [
+        {
+          "command": "highwater.lookUp",
+          "when": "webviewId == 'highwater.highlandEditor' && webviewSection == 'text' && isMac",
+          "group": "1_lookup@1"
+        },
+        {
+          "command": "highwater.searchWeb",
+          "when": "webviewId == 'highwater.highlandEditor' && webviewSection == 'text'",
+          "group": "1_lookup@2"
+        },
+        {
+          "command": "highwater.cutToBin",
+          "when": "webviewId == 'highwater.highlandEditor' && webviewSection == 'text'",
+          "group": "6_bin@1"
+        },
+        {
+          "command": "highwater.copyToBin",
+          "when": "webviewId == 'highwater.highlandEditor' && webviewSection == 'text'",
+          "group": "6_bin@2"
+        },
+        {
+          "submenu": "highwater.format",
+          "when": "webviewId == 'highwater.highlandEditor' && webviewSection == 'text'",
+          "group": "7_format@1"
+        },
+        {
+          "submenu": "highwater.transformations",
+          "when": "webviewId == 'highwater.highlandEditor' && webviewSection == 'text'",
+          "group": "7_format@2"
+        },
+        {
+          "submenu": "highwater.speech",
+          "when": "webviewId == 'highwater.highlandEditor' && webviewSection == 'text' && isMac",
+          "group": "8_speech@1"
+        }
+      ],
+      "highwater.format": [
+        {
+          "command": "highwater.bold",
+          "group": "1@1"
+        },
+        {
+          "command": "highwater.italic",
+          "group": "1@2"
+        },
+        {
+          "command": "highwater.underline",
+          "group": "1@3"
+        }
+      ],
+      "highwater.transformations": [
+        {
+          "command": "highwater.upperCase",
+          "group": "1@1"
+        },
+        {
+          "command": "highwater.lowerCase",
+          "group": "1@2"
+        }
+      ],
+      "highwater.speech": [
+        {
+          "command": "highwater.startSpeaking",
+          "group": "1@1"
+        },
+        {
+          "command": "highwater.stopSpeaking",
+          "group": "1@2"
         }
       ]
     },
@@ -2237,6 +2349,20 @@
         "label": "Highwater Custom Dark",
         "uiTheme": "vs-dark",
         "path": "./themes/highwater-custom-dark-color-theme.json"
+      }
+    ],
+    "submenus": [
+      {
+        "id": "highwater.format",
+        "label": "Format"
+      },
+      {
+        "id": "highwater.transformations",
+        "label": "Transformations"
+      },
+      {
+        "id": "highwater.speech",
+        "label": "Speech"
       }
     ]
   },

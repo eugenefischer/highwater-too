@@ -14,6 +14,7 @@ import { affectsSettings, backupInfoMessage, currentGeneral, handleSettingsMessa
 import { historyApi } from "../history.ts";
 import { editorFocused, registerSidebarNote } from "./sidebar-note.ts";
 import { registerWorksView } from "./works-view-provider.ts";
+import { focusLog, registerFocusLog, watchPanelFocus } from "./focus-log.ts";
 import { sidebarHost } from "./sidebar-host.ts";
 import { pageHtml } from "./page-html.ts";
 import { postTo, whileOpen, type FromPage, type PanelName, type ToPage } from "./messages.ts";
@@ -263,10 +264,12 @@ export class HighlandEditorProvider implements vscode.CustomTextEditorProvider {
     const sidebar = sidebarHost(this.context, this.store, panel, () => document);
     const subscriptions = [
       highlandViews.add(view),
+      watchPanelFocus(panel, () => document.uri.path.split("/").pop() ?? ""),
       sidebar,
       panel.webview.onDidReceiveMessage((msg: FromPage) => {
         if (sidebar.handle(msg)) return;
         if (msg.type === "pageFocus") return editorFocused();
+        if (msg.type === "focusLog") return focusLog(`${document.uri.path.split("/").pop()}: ${msg.text}`);
         if (msg.type === "comparing") {
           view.comparing = msg.on;
           return;
@@ -511,6 +514,7 @@ async function openInHighwater(doc: vscode.TextDocument): Promise<HighlandView |
 export function registerHighlandEditor(context: vscode.ExtensionContext, store: () => BundleStore, cache: () => ParseCache): void {
   registerSidebarNote(context);
   registerWorksView(context);
+  registerFocusLog(context);
   registerThemes(context);
   registerSettings(context);
   highwaterOpener.open = openInHighwater;

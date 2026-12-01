@@ -25,6 +25,7 @@ import { BundleStore, splitBundlePath } from "./store.ts";
 import { registerHighlandEditor } from "./highland-editor/provider.ts";
 import { registerSurface, showDocument } from "./surface.ts";
 import { registerTestCommands } from "./test-support.ts";
+import { registerContextMenu } from "./context-menu.ts";
 import { modeFromFileName } from "@highwater/parser";
 
 /** VS Code glue only; all format, parsing and layout logic lives in the other packages. */
@@ -102,6 +103,7 @@ export function activate(context: vscode.ExtensionContext): void {
     ["Bin and Assets", () => registerBinAndAssets(context, store, fs)],
     ["Title Page Builder", () => registerWorkspaceTools(context, cache)],
     ["markers and cheat sheet", () => registerWritingTools(context)],
+    ["right-click menu", () => registerContextMenu(context)],
     ["template indicator", () => registerTemplateStatus(context, store)],
     ["template options", () => watchTemplateOptions(context)],
     ["writing history", () => registerHistory(context, store)],

@@ -21,7 +21,7 @@ $("wvnew").onclick = () => post({ type: "worksViewCommand", command: "highwater.
 window.addEventListener("message", (e: MessageEvent<ToPage>) => {
   const msg = e.data;
   if (msg.type === "works") works.show(msg.items, msg.mirror, msg.computer, msg.reveal);
-  else if (msg.type === "workSaves") works.saves(msg.i, msg.saves);
+  else if (msg.type === "workSaves") works.saves(msg.i, msg.saves, msg.more);
   else if (msg.type === "workRenamed") works.renamed(msg.i, msg.error);
 });
 post({ type: "ready" });

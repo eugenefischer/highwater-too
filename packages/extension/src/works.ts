@@ -49,15 +49,17 @@ export class Works {
     this.#changed.fire();
   }
 
-  async getChildren(node?: Node): Promise<Node[]> {
-    const h = this.#host.history();
-    if (!node) {
-      const works = await h.works({ wait: false }).catch(() => []);
-      return works.map((work) => ({ kind: "work", work, here: work.paths.slice().reverse().find((p) => existsSync(p)) }));
-    }
-    if (node.kind === "save" || !node.work.local) return [];
-    const saves = await h.branchLog(node.work.branch, 200);
-    return saves.map((commit) => ({ kind: "save", work: node.work, here: node.here, commit }));
+  /** Every work in the writing history. */
+  async list(): Promise<Node[]> {
+    const works = await this.#host.history().works({ wait: false }).catch(() => []);
+    return works.map((work) => ({ kind: "work", work, here: work.paths.slice().reverse().find((p) => existsSync(p)) }));
+  }
+
+  /** A work's latest saves, newest first, at most `limit` (the Works panel reads them a page at a time), and whether older ones remain. */
+  async savesOf(node: Node, limit: number): Promise<{ saves: Node[]; more: boolean }> {
+    if (node.kind === "save" || !node.work.local) return { saves: [], more: false };
+    const commits = await this.#host.history().branchLog(node.work.branch, limit + 1);
+    return { saves: commits.slice(0, limit).map((commit) => ({ kind: "save", work: node.work, here: node.here, commit })), more: commits.length > limit };
   }
 
   // -------------------------------------------------------------------------------------------

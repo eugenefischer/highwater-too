@@ -80,6 +80,8 @@ export interface HistoryMessage {
   title: string;
   note: string;
   saves: HistorySave[];
+  /** Older saves remain: the list shows the latest, a page at a time (SAVES_PAGE). */
+  more: boolean;
   state: "on" | "paused" | "off" | "none";
   document: boolean;
   mirror: MirrorStatus | null;
@@ -178,7 +180,7 @@ export type ToPage =
   | { type: "assets"; items: AssetCard[]; available: boolean }
   | HistoryMessage
   | { type: "works"; items: WorkRow[]; mirror: MirrorStatus | null; computer: string; reveal: string }
-  | { type: "workSaves"; i: number; saves: WorkSaveRow[] }
+  | { type: "workSaves"; i: number; saves: WorkSaveRow[]; more: boolean }
   | { type: "workRenamed"; i: number; error?: string };
 
 /** From the page to the extension. */
@@ -186,6 +188,8 @@ export type FromPage =
   // The text.
   | { type: "ready" }
   | { type: "pageFocus" }
+  /** DIAGNOSTIC (focus-log-page.ts): a line for the Focus Log. */
+  | { type: "focusLog"; text: string }
   /** An edit the page made; `history` when it was the page's undo or redo (VS Code's own undo is stepped to match). */
   | { type: "edit"; changes: TextChange[]; history?: "undo" | "redo" }
   /** The page's answer to "historyStep": whether its undo or redo changed the text. */
@@ -237,12 +241,18 @@ export type FromPage =
   | { type: "historyCommand"; command: string }
   | { type: "historyCompare"; hash: string }
   | { type: "historyRevert"; hash: string }
+  /** The Writing History was scrolled to its end: the next page of older saves. */
+  | { type: "historyOlder" }
   | { type: "worksRefresh" }
   | { type: "workAction"; i: number; action: string }
   | { type: "workRename"; i: number; title: string; file?: string }
-  | { type: "workSaves"; i: number }
+  /** A work's saves; with `older`, the next page of older ones too (its list was scrolled to the end). */
+  | { type: "workSaves"; i: number; older?: boolean }
   /** The Works view's Open Document… and New Document… (works-view.ts). */
   | { type: "worksViewCommand"; command: "highwater.open" | "highwater.newDocument" };
+
+/** How many saves the Writing History and the Works panel list at first, and add each time they are scrolled to the end. */
+export const SAVES_PAGE = 200;
 
 /**
  * Whether a panel is still open, for code that touches it after an await: once it is closed, VS

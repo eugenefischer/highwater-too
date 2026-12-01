@@ -145,3 +145,21 @@ export const wordDoubleClick = EditorView.mouseSelectionStyle.of((view, event) =
     },
   };
 });
+
+/**
+ * A right-click outside the selection first selects the word under the pointer (or puts the cursor
+ * there, between words), as on a Mac, so the right-click menu's items act on what was clicked
+ * (context-menu.ts). A right-click inside the selection keeps it.
+ */
+export const wordContextClick = EditorView.domEventHandlers({
+  contextmenu(event, view) {
+    const pos = view.posAtCoords({ x: event.clientX, y: event.clientY });
+    if (pos === null) return false;
+    if (view.state.selection.ranges.some((r) => !r.empty && r.from <= pos && pos <= r.to)) return false;
+    const at = clickedChar(view, event.clientX, event.clientY);
+    const run = at === null ? null : runAt(view.state, at);
+    const word = run && kindAt(view.state, at!) === "word" ? run : null;
+    view.dispatch({ selection: word ? EditorSelection.single(word.from, word.to) : EditorSelection.cursor(pos), userEvent: "select.pointer" });
+    return false; // VS Code's menu still shows
+  },
+});

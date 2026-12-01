@@ -27,8 +27,14 @@ const NOTICE_KEY = "highwater.historyNoticeShown";
 /** The writing history, for the Highwater Editor's sidebar (set by registerHistory). */
 export let historyApi:
   | {
-      /** A document's saves, newest first, and whether its history is on, paused, off, or not begun. */
-      saves(key: string): Promise<{ state: "on" | "paused" | "off" | "none"; commits: CommitInfo[] }>;
+      /**
+       * A document's latest saves, newest first (at most `limit`: the Writing History reads them a
+       * page at a time, `more` saying older ones remain), and whether its history is on, paused,
+       * off, or not begun.
+       */
+      saves(key: string, limit: number): Promise<{ state: "on" | "paused" | "off" | "none"; commits: CommitInfo[]; more: boolean }>;
+      /** One of a document's saves by its hash, however old; null if it isn't one of them. */
+      save(key: string, hash: string): Promise<CommitInfo | null>;
       /** True once the document holds the save's text (false if cancelled or it failed). */
       revert(key: string, hash: string): Promise<boolean>;
       /** A save's text (the script), for comparing in the page. */
@@ -256,14 +262,20 @@ export function registerHistory(context: vscode.ExtensionContext, store: BundleS
   const { openWork, connectToWork, restoreWork, openFile, pulled } = restoreCommands({ history, historyRoot, enabled, mirror, connector, store, extras, focus, settle, lookup, commitNow, updateStatus, view, works, worksHost, askedJoins });
   // For the Highwater Editor's sidebar (sidebar-host.ts): the same history, for one document.
   historyApi = {
-    async saves(key) {
-      if (!enabled()) return { state: "off", commits: [] };
+    async saves(key, limit) {
+      if (!enabled()) return { state: "off", commits: [], more: false };
       const r = await peek(key).catch(() => null);
-      return { state: !r ? "none" : r.paused ? "paused" : "on", commits: r ? await history().log(r.id) : [] };
+      // One more than asked for says whether older saves remain.
+      const commits = r ? await history().log(r.id, limit + 1) : [];
+      return { state: !r ? "none" : r.paused ? "paused" : "on", commits: commits.slice(0, limit), more: commits.length > limit };
+    },
+    async save(key, hash) {
+      const r = await peek(key).catch(() => null);
+      return r ? history().save(r.id, hash) : null;
     },
     async revert(key, hash) {
       const r = await lookup(key);
-      const commit = r && (await history().log(r.id)).find((c) => c.hash === hash);
+      const commit = r && (await history().save(r.id, hash));
       return commit ? revertTo(worksHost, await documentFor(key), key, commit) : false;
     },
     saveText: (hash) => history().scriptAt(hash),

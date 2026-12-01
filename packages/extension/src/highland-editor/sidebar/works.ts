@@ -1,5 +1,5 @@
 import type { MenuItem, MirrorStatus, WorkRow, WorkSaveRow } from "../messages.ts";
-import { $, button, openHelp, openMenu, shortWhen, type SidebarDeps } from "./ui.ts";
+import { $, button, loadOlderAtEnd, olderRow, openHelp, openMenu, shortWhen, type SidebarDeps } from "./ui.ts";
 import { MORE_ICON, OPEN_ICON, RESTORE_ICON } from "./icons.ts";
 import { WORKS_HELP } from "./help.ts";
 
@@ -21,6 +21,8 @@ export class WorksPanel {
   #rows: WorkRow[] = [];
   #selected: number | null = null;
   #saves: WorkSaveRow[] | null = null;
+  /** Older saves of the selected work remain (its list is read a page at a time). */
+  #savesMore = false;
   /** The open Rename window, while it waits for the extension to say how renaming went. */
   #rename: RenameWindow | null = null;
   /** "Reveal in Finder", or what the system calls it. */
@@ -64,7 +66,8 @@ export class WorksPanel {
     this.#rows = rows;
     const again = was ? rows.find((w) => w.title === was.title && w.kind === was.kind) : undefined;
     this.#selected = again?.i ?? null;
-    this.#saves = null;
+    // The same work still selected keeps its saves on show (and its list's place) until the new ones come.
+    if (!again) this.#saves = null;
     if (again && again.kind !== "remote") this.deps.post({ type: "workSaves", i: again.i });
     const note = $("worknote");
     note.classList.remove("sb-loading");
@@ -95,9 +98,10 @@ export class WorksPanel {
     this.#render();
   }
 
-  saves(i: number, saves: WorkSaveRow[]): void {
+  saves(i: number, saves: WorkSaveRow[], more = false): void {
     if (i !== this.#selected) return;
     this.#saves = saves;
+    this.#savesMore = more;
     this.#render();
   }
 
@@ -106,6 +110,7 @@ export class WorksPanel {
     if (this.#selected === null) return;
     this.#selected = null;
     this.#saves = null;
+    this.#savesMore = false;
     this.#render();
   }
 
@@ -113,6 +118,7 @@ export class WorksPanel {
     if (i === this.#selected) return;
     this.#selected = i;
     this.#saves = null;
+    this.#savesMore = false;
     if (this.#rows.find((w) => w.i === i)?.kind !== "remote") this.deps.post({ type: "workSaves", i });
     this.#render();
     if (scroll) this.#list.querySelector<HTMLElement>(".work-card.selected")?.scrollIntoView({ block: "nearest" });
@@ -126,6 +132,8 @@ export class WorksPanel {
   }
 
   #render(): void {
+    // The selected work's saves keep their place when the list is drawn again (more of them read).
+    const savesTop = this.#list.querySelector<HTMLElement>(".work-saves")?.scrollTop ?? 0;
     const shown = this.#shown();
     const out: HTMLElement[] = [];
     for (const [kind, heading] of WORK_SECTIONS) {
@@ -138,6 +146,8 @@ export class WorksPanel {
       for (const w of works) out.push(this.#card(w));
     }
     this.#list.replaceChildren(...out);
+    const box = this.#list.querySelector<HTMLElement>(".work-saves");
+    if (box) box.scrollTop = savesTop;
   }
 
   #card(w: WorkRow): HTMLElement {
@@ -227,6 +237,10 @@ export class WorksPanel {
       delta.textContent = save.delta;
       row.append(when, kind, delta);
       box.append(row);
+    }
+    if (this.#saves && this.#savesMore && w.kind !== "remote") {
+      box.append(olderRow());
+      loadOlderAtEnd(box, () => this.deps.post({ type: "workSaves", i: w.i, older: true })).reset(true);
     }
     return box;
   }

@@ -104,7 +104,7 @@ ${WORKS_SECTION}
 </div>
 <div id="main">
 <div id="cmpbar" role="toolbar" aria-label="Comparing with a save" hidden><span class="cmp-what"></span><span class="cmp-where"></span><button class="cmp-prev sb-button" aria-label="Previous change"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M15 5l-7 7 7 7"/></svg></button><button class="cmp-next sb-button" aria-label="Next change"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 5l7 7-7 7"/></svg></button><span class="cmp-hint">Double-click to edit there, or press Done</span><button class="cmp-revert cmp-text" data-tip="Revert to this save">Revert…</button><button class="cmp-done cmp-text" data-tip="Stop comparing (Escape)">Done</button></div>
-<div id="editor"></div>
+<div id="editor" data-vscode-context='{"webviewSection":"text"}'></div>
 <div id="preview">
   <div id="pages" tabindex="-1"></div>
   <div id="pbottom"><div id="pboxes"></div><button id="psaveword" hidden>Save As Word</button><button id="psave">Save As PDF</button></div>

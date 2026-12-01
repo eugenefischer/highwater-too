@@ -31,6 +31,24 @@ describe("History: one repository, one branch per document", () => {
     expect(gitIn(h.repo, "rev-parse", "--is-bare-repository")).toBe("true");
   });
 
+  it("finds any of a document's saves by its hash, however old, and only its own", async () => {
+    const h = new History(await folder());
+    const { id } = await h.resolve({ id: null, path: "/w/Long.highland", text: script });
+    for (let n = 1; n <= 5; n++) await h.commit(id, { scriptName: "text.fountain", script: `${script}\nLine ${n}.\n` }, "save");
+    const all = await h.log(id, 100);
+    expect(all.length).toBe(5);
+    const oldest = all.at(-1)!;
+    // Beyond what a page of the list holds.
+    expect((await h.log(id, 2)).some((c) => c.hash === oldest.hash)).toBe(false);
+    expect(await h.save(id, oldest.hash)).toEqual(oldest);
+    expect(await h.save(id, oldest.hash.slice(0, 12))).toMatchObject({ hash: oldest.hash });
+    const { id: other } = await h.resolve({ id: null, path: "/w/Other.highland", text: "Other text.\n" });
+    await h.commit(other, { scriptName: "text.fountain", script: "Other text.\n" }, "save");
+    expect(await h.save(other, oldest.hash)).toBeNull();
+    expect(await h.save(id, "not-a-hash")).toBeNull();
+    expect(await h.save(id, "0".repeat(40))).toBeNull();
+  });
+
   it("shows the history without waiting for slow work on it (a mirror's pull)", async () => {
     const h = new History(await folder());
     const doc = { id: null, path: "/w/Slow.highland", text: script };

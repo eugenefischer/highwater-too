@@ -160,6 +160,8 @@ section.dropping .sb-scroll { outline: 2px dashed color-mix(in srgb, var(--nav-a
 .work-save .kind { color: var(--nav-muted); font-size: 0.9em; }
 .work-save .hist-delta { margin-left: auto; }
 .work-saves .sb-row-detail { padding: 3px 4px; white-space: normal; }
+/* The end of a list read a page at a time, while older saves remain (ui.ts olderRow). */
+.sb-older { padding: 8px 12px; text-align: center; color: var(--nav-muted); font-size: 0.85em; }
 #workrefresh.busy svg { animation: sb-spin 0.9s linear infinite; }
 #sbmenu button.danger { color: var(--vscode-errorForeground, #f48771); }
 #sbmenu button.danger:hover, #sbmenu button.danger:focus-visible { background: var(--vscode-errorForeground, #f48771); color: var(--hl-bg); }

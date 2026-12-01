@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.6.93
+
+- **Every save in the Writing History** (EJ): the panel lists the latest 200 and loads 200 more each time it is scrolled to the end, as far back as the history goes; a work's saves in the Works panel do the same. Before, both stopped at 200 without saying so, and Revert and Compare could reach no further back. Revert and Compare now find a save by itself, however old.
+- **The right-click menu over the text** (EJ): Look Up (the Dictionary app), Search with Google, Cut to Bin, Copy to Bin, Format (Bold, Italic, Underline), Transformations (Upper Case, Lower Case) and Speech (Start and Stop Speaking), around VS Code's Cut, Copy and Paste. As on a Mac, right-clicking outside the selection first selects the word under the pointer. macOS's own items (Services, Writing Tools and so on) belong to native text views, and VS Code offers no way to show them.
+- A selected misspelled word keeps its red dots (they used to vanish, as if the word were still being typed), so right-clicking it still offers spelling guesses.
+- **Diagnostic, for now:** the Output panel's "Highwater Too: Focus Log" (or **Show Focus Log** in the Command Palette) records where keyboard focus goes, to find why typing does nothing after switching desktops until you click. It records no text and no typed letters.
 ## 0.6.92
 
 - A message to an editor tab or Works view that had just closed (sent after a layout or a file read finished) no longer raises an error ("Webview is disposed", seen in CI). Every message to a page goes through one function that drops it when the page is gone, and code that touches a panel after waiting checks it is still open first: Undo/Redo stepping, and the error message of opening a .highland or Final Draft file whose tab was closed meanwhile.

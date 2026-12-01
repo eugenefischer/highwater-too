@@ -10,7 +10,7 @@ import { parseSave } from "../save-message.ts";
 import { historyApi } from "../history.ts";
 import type { WorkNode } from "../works.ts";
 import { debounce } from "../debounce.ts";
-import type { FromPage, ToPage, WorkRow, WorkSaveRow } from "./messages.ts";
+import { SAVES_PAGE, type FromPage, type ToPage, type WorkRow, type WorkSaveRow } from "./messages.ts";
 
 /** What the Works panel's More menu calls showing a work's file, as VS Code names it on each system. */
 const REVEAL_LABEL = process.platform === "darwin" ? "Reveal in Finder" : process.platform === "win32" ? "Reveal in File Explorer" : "Reveal in File Manager";
@@ -30,7 +30,7 @@ export function worksHost(post: (msg: ToPage) => void): WorksHost {
     const m = historyApi?.mirror();
     const mirror = remote && m ? { busy: m.busy, at: m.at?.getTime() ?? null, error: m.error, signIn: m.signIn } : null;
     if (!historyApi) return post({ type: "works", items: [], mirror, computer: computerName(), reveal: REVEAL_LABEL });
-    workNodes = (await historyApi.works.getChildren().catch(() => [])) as WorkNode[];
+    workNodes = (await historyApi.works.list().catch(() => [])) as WorkNode[];
     const items = workNodes.map((n, i): WorkRow => {
       const w = n.work;
       const words = w.latest ? parseSave(w.latest.message).words : "";
@@ -45,14 +45,19 @@ export function worksHost(post: (msg: ToPage) => void): WorksHost {
     });
     post({ type: "works", items, mirror, computer: computerName(), reveal: REVEAL_LABEL });
   };
-  const sendWorkSaves = async (i: number) => {
+  // How many of each work's saves are listed (by branch): a page more each time its list is scrolled to the end.
+  const shown = new Map<string, number>();
+  const sendWorkSaves = async (i: number, older = false) => {
     const node = workNodes[i];
     if (!node || !historyApi) return;
-    const saves = (await historyApi.works.getChildren(node).catch(() => [])) as WorkNode[];
+    const limit = (shown.get(node.work.branch) ?? 0) + (older || !shown.has(node.work.branch) ? SAVES_PAGE : 0);
+    shown.set(node.work.branch, limit);
+    const { saves, more } = await historyApi.works.savesOf(node, limit).catch(() => ({ saves: [] as WorkNode[], more: false }));
     post({
       type: "workSaves",
       i,
       saves: saves.map((n) => (n.kind === "save" ? { at: n.commit.date.getTime(), ...parseSave(n.commit.message) } : null)).filter((s): s is WorkSaveRow => s !== null),
+      more,
     });
   };
   const workAction = async (i: number, action: string) => {
@@ -72,7 +77,7 @@ export function worksHost(post: (msg: ToPage) => void): WorksHost {
     handle(msg) {
       if (msg.type === "worksRefresh") void vscode.commands.executeCommand("highwater.works.refresh");
       else if (msg.type === "workAction" && typeof msg.i === "number" && typeof msg.action === "string") void workAction(msg.i, msg.action);
-      else if (msg.type === "workSaves" && typeof msg.i === "number") void sendWorkSaves(msg.i);
+      else if (msg.type === "workSaves" && typeof msg.i === "number") void sendWorkSaves(msg.i, msg.older === true);
       else if (msg.type === "workRename" && typeof msg.i === "number" && typeof msg.title === "string") {
         const node = workNodes[msg.i];
         const i = msg.i;
