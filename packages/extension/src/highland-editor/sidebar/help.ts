@@ -1,5 +1,5 @@
 /** The help popovers of Highwater's own panels (the ? buttons). */
-import { COMPARE_ICON, MORE_ICON, OPEN_ICON, RESTORE_ICON, REVERT_ICON, icon } from "./icons.ts";
+import { COMPARE_ICON, LABEL_ICON, MORE_ICON, OPEN_ICON, RESTORE_ICON, REVERT_ICON, icon } from "./icons.ts";
 
 /** The Writing History's ? button: what it is and what each control does (it is not Highland's). */
 export const HISTORY_HELP = `
@@ -16,10 +16,12 @@ export const HISTORY_HELP = `
 <li><b>Revert</b>: you went back to an earlier save (its note says which).</li>
 <li><b>Restore</b>, <b>Convert</b>, <b>Connect</b>: the document was brought back from its history, changed to another file type, or joined to another document’s history.</li>
 </ul>
+<p>A save you’ve labelled shows its label in bold beneath it.</p>
 
-<h3>Compare or go back</h3>
+<h3>Label, compare or go back</h3>
 <p>Click a save, then:</p>
 <ul>
+<li>${icon(LABEL_ICON)} <b>Label</b> names the save, such as “Sent to agent” or “Draft 2”, so you can find it again. Type the label and press Enter; Escape leaves it as it was. To remove a label, delete its text and press Enter.</li>
 <li>${icon(COMPARE_ICON)} <b>Compare</b> marks what has changed since that save in your text: added text in green, removed text in red and struck through. Use ‹ and › at the top to move between changes. The text can’t be changed while you compare: double-click a spot to stop comparing and edit there, or press <b>Done</b> or Escape. <b>Revert</b> goes back to that save.</li>
 <li>${icon(REVERT_ICON)} <b>Revert</b> puts that save’s text, Bin and Scratchpad back and saves the document. The revert is added to the list straight away, and nothing is ever removed from the work history, so you can always go back again. If you have unsaved changes, you can save them first or leave them out.</li>
 </ul>
@@ -36,6 +38,8 @@ export const HISTORY_HELP = `
 <li><b>Sync Writing History Now</b> (with a mirror): brings in saves from your other computers and sends this computer’s.</li>
 <li><b>Connect to a Work’s History</b>: if a copied or renamed file lost its history, joins it back up. You’ll be asked to confirm.</li>
 <li><b>Reveal Writing History Folder</b>: shows where writing histories are stored on this computer.</li>
+<li><b>Label Current Version</b>: saves the document if needed, then asks for a label for that save. Handy for marking the version you just sent off.</li>
+<li><b>Show Only Labelled Saves</b> (or <b>Show All Saves</b>): lists just your labelled saves, however old they are, or every save again.</li>
 <li><b>Disable History for This Document</b> (or <b>Enable</b>): stops or restarts recording this document’s saves. Existing saves are kept.</li>
 <li><b>Manage Writing History</b>: opens Settings → Backup, where you choose how often documents save themselves, where the history is kept, and the history mirror: setting it up, signing in, and how often it syncs.</li>
 </ul>

@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.6.98
+
+- The Writing History's help (?) explains labels: what Label does, Label Current Version, and Show Only Labelled Saves (EJ's wording).
+
 ## 0.6.97
 
 - **Labels on saves** (EJ): name a save in the Writing History ("Sent to agent", "Draft 2"). Select it and click **Label** (the tag), type, and press Enter; Escape or clicking away leaves it as it was, and an empty label removes it. The label shows under the save, in the Works panel's list of a work's saves, and in the Compare bar ("Comparing with Sent to agent, Dec 3, 2:02 PM").

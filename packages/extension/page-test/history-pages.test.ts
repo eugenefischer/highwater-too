@@ -141,6 +141,18 @@ describe("labels on saves (Label… in the Writing History)", () => {
     await e.close();
   });
 
+  it("explains labels in the Writing History's help", async () => {
+    const e = await open();
+    await e.page.locator("#histhelp").click();
+    const help = e.page.locator("#sbhelp");
+    await help.waitFor();
+    const text = (await help.textContent()) ?? "";
+    for (const part of ["A save you’ve labelled shows its label in bold beneath it.", "Label, compare or go back", "Label names the save", "Label Current Version", "Show Only Labelled Saves"]) expect(text).toContain(part);
+    // The Label item has the tag the save's button shows.
+    expect(await help.locator("li", { hasText: "Label names the save" }).locator("svg").count()).toBe(1);
+    await e.close();
+  });
+
   it("names the label in the Compare bar", async () => {
     const e = await openEditor("Text.\nMore.\n", "fountain");
     await e.post({ type: "compare", base: "Text.\n", hash: "h1", at: new Date(2026, 11, 3, 14, 2).getTime(), label: "Sent to agent" });
