@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.6.97
+
+- **Labels on saves** (EJ): name a save in the Writing History ("Sent to agent", "Draft 2"). Select it and click **Label** (the tag), type, and press Enter; Escape or clicking away leaves it as it was, and an empty label removes it. The label shows under the save, in the Works panel's list of a work's saves, and in the Compare bar ("Comparing with Sent to agent, Dec 3, 2:02 PM").
+- **Label Current Version…** (the Writing History's More menu, and the Command Palette) saves any unsaved changes, then labels that save: for the version just sent off.
+- **Show Only Labelled Saves** / **Show All Saves** in the More menu: the list holds just the labelled saves, however far back they are.
+- Labels are kept in the catalog on the history's `main` branch (a save is a commit, which never changes), so they sync with the mirror: a label changed on two computers keeps the one set later, and removing one reaches the other computers too. Deleting a work's history removes its labels. The history's README lists every labelled save, with its work, day and commit.
+
 ## 0.6.96
 
 - **Undo in the Scratchpad (and other text boxes) undoes all the typing again** (CI, macOS): since 0.6.95 it could leave the first letter. The editor's drawn caret was taken out of the page when the Scratchpad took the focus, and that ended the Scratchpad's undo step after the letter being typed. Now the caret is hidden without changing the page, and nothing about it changes while the text doesn't have the focus. A test checks that the page is left untouched while something else has the focus, even when the text changes meanwhile; the Scratchpad undo test now logs what happens in the box if it fails.

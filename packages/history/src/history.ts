@@ -4,7 +4,7 @@ import { cp, mkdir, readFile, readdir, rename, rm, writeFile } from "node:fs/pro
 import { hostname } from "node:os";
 import { join } from "node:path";
 import { git, gitBytes } from "./git.ts";
-import { addDeletion, addSave, mergeMain, readCatalog, withTitle, type CatalogEntry, type MainFiles } from "./catalog.ts";
+import { addDeletion, addLabels, addSave, liveLabels, mergeMain, readCatalog, slugOf, withTitle, type CatalogEntry, type MainFiles, type SaveLabel, type SaveLabels } from "./catalog.ts";
 
 /**
  * The writing history (M7): one git repository in the history folder, with one branch per
@@ -162,12 +162,38 @@ export interface CommitInfo {
 
 /** This computer's saves not yet in the catalog on main. */
 const PENDING = "catalog-pending.json";
+/** This computer's labels on saves not yet in the catalog on main, by branch. */
+const LABELS_PENDING = "labels-pending.json";
+
+/** The README for main's files as they stand. */
+function readmeOf(files: MainFiles): string {
+  return readme(readCatalog(files).works.map((w) => ({ title: w.title, branch: w.branch, labels: liveLabels(w.labels) })));
+}
 
 /** The repository's folder name inside the history folder. */
 export const REPO_NAME = "history.git";
 
-/** main's README.md: what this repository is and how to use it, with a list of its works. */
-export function readme(works: { title: string; branch: string }[]): string {
+/** main's README.md: what this repository is and how to use it, with a list of its works and their labelled saves. */
+export function readme(works: { title: string; branch: string; labels?: { hash: string; label: string; saved: string }[] }[]): string {
+  const cell = (text: string) => text.replace(/\|/g, "\\|");
+  const labelled = works
+    .slice()
+    .sort((a, b) => a.title.localeCompare(b.title))
+    .flatMap((w) => (w.labels ?? []).map((l) => `| ${cell(w.title)} | ${cell(l.label)} | ${l.saved.slice(0, 10)} | \`${l.hash.slice(0, 10)}\` |`));
+  // The dates are the saves' days in UTC, so every computer writes the same README.
+  const labels = labelled.length
+    ? `
+
+## Labelled saves
+
+Saves given a label in Highwater Too (*Label…* in the Writing History), each work's newest first. The labels are
+kept in the catalog (\`works/<name>/labels.json\`), since a commit never changes. To get one back with git:
+\`git show <commit>:text.fountain\` (or \`text.md\`, \`text.txt\`).
+
+| Work | Label | Saved (UTC) | Commit |
+|---|---|---|---|
+${labelled.join("\n")}`
+    : "";
   const list = works.length
     ? works
         .slice()
@@ -194,7 +220,7 @@ changes. To see a work, switch to its branch (in a web interface, use the branch
 ${list}
 
 The branches share no history with each other, so one work can be shared, archived or deleted without touching the
-others.
+others.${labels}
 
 ## What each commit holds
 
@@ -426,6 +452,57 @@ export class History {
     return onBranch ? ((await this.#commits(["-1", hash]))[0] ?? null) : null;
   }
 
+  /**
+   * Labels one of a work's saves ("Sent to agent"), or clears its label (null or blank). The label
+   * goes into the catalog on main with the next flush, so it reaches other computers, where the
+   * label set later wins. Returns the save, or null if it isn't one of this work's.
+   */
+  label(id: string, hash: string, label: string | null, date = new Date()): Promise<CommitInfo | null> {
+    return this.#serial(async () => {
+      await this.#init();
+      const entry = (await this.#load()).documents[id];
+      if (!entry) throw new Error(`No history for document ${id}`);
+      const save = await this.save(id, hash);
+      if (!save) return null;
+      const text = label === null ? "" : oneLine(label).slice(0, LABEL_MAX);
+      const pending = await this.#pendingLabels();
+      const mine: SaveLabel = { label: text || null, at: date.toISOString(), saved: save.date.toISOString() };
+      pending[entry.branch] = { ...pending[entry.branch], [save.hash]: mine };
+      await writeFile(join(this.folder, LABELS_PENDING), JSON.stringify(pending));
+      return save;
+    });
+  }
+
+  /**
+   * A work's labels still set, by commit hash (with this computer's not yet on main). With
+   * \`wait: false\`, read as things are now, not queued behind other work (see \`find\`).
+   */
+  labels(branch: string, { wait = true }: { wait?: boolean } = {}): Promise<Map<string, string>> {
+    const run = async () => {
+      if (!existsSync(this.repo)) return new Map<string, string>();
+      // Only this work's file on main, not the whole catalog.
+      const path = `works/${slugOf(branch)}/labels.json`;
+      const main = await this.#revParse("refs/heads/main");
+      const files: MainFiles = new Map();
+      const text = main ? await this.#read(main, path).catch(() => "") : "";
+      if (text) files.set(path, text);
+      addLabels(files, branch, (await this.#pendingLabels())[branch] ?? {});
+      let labels: SaveLabels = {};
+      try {
+        labels = JSON.parse(files.get(path) ?? "{}") as SaveLabels;
+      } catch {
+        // an unreadable file holds no labels
+      }
+      return new Map(liveLabels(labels).map((l) => [l.hash, l.label]));
+    };
+    return wait ? this.#serial(run) : run();
+  }
+
+  /** The branch a document's history is kept on; null if it has none. */
+  async branchOf(id: string): Promise<string | null> {
+    return existsSync(this.repo) ? ((await this.#load()).documents[id]?.branch ?? null) : null;
+  }
+
   async #branchLog(branch: string, limit: number): Promise<CommitInfo[]> {
     if (!existsSync(this.repo)) return [];
     return this.#commits([`-${limit}`, `refs/heads/${branch}`]);
@@ -589,9 +666,11 @@ export class History {
       const parent = await this.#revParse("refs/heads/main");
       const files = parent ? await this.#mainFiles(parent) : new Map<string, string>();
       for (const p of Object.values(pending)) for (const t of p.texts) addSave(files, p.info, t);
-      files.set("README.md", readme(readCatalog(files).works.map((w) => ({ title: w.title, branch: w.branch }))));
+      for (const [branch, labels] of Object.entries(await this.#pendingLabels())) addLabels(files, branch, labels);
+      files.set("README.md", readmeOf(files));
       const changed = await this.#commitMain(files, parent ? [parent] : [], "Update the catalog");
       await rm(join(this.folder, PENDING), { force: true });
+      await rm(join(this.folder, LABELS_PENDING), { force: true });
       return changed;
     }
   }
@@ -622,7 +701,7 @@ export class History {
         return true;
       }
       const files = mergeMain(await this.#mainFiles(local), await this.#mainFiles(remote));
-      files.set("README.md", readme(readCatalog(files).works.map((w) => ({ title: w.title, branch: w.branch }))));
+      files.set("README.md", readmeOf(files));
       await this.#commitMain(files, [local, remote], "Join the catalog saved on another computer", true);
       return true;
     }
@@ -754,7 +833,7 @@ export class History {
       const parent = await this.#revParse("refs/heads/main");
       const files = parent ? await this.#mainFiles(parent) : new Map<string, string>();
       addDeletion(files, { id, branch, deleted: new Date().toISOString() });
-      files.set("README.md", readme(readCatalog(files).works.map((w) => ({ title: w.title, branch: w.branch }))));
+      files.set("README.md", readmeOf(files));
       await this.#commitMain(files, parent ? [parent] : [], `Delete the history of ${branchTitle(branch)}`);
       // By branch: a branch fetched here but never opened has no index entry, and left behind it
       // would be pushed back to the mirror.
@@ -995,10 +1074,19 @@ export class History {
     const main = await this.#revParse("refs/heads/main");
     const files = main ? await this.#mainFiles(main) : new Map<string, string>();
     for (const p of Object.values(await this.#pending())) for (const t of p.texts) addSave(files, p.info, t);
+    for (const [branch, labels] of Object.entries(await this.#pendingLabels())) addLabels(files, branch, labels);
     return readCatalog(files).works;
   }
 
-  async #pending(): Promise<Record<string, { info: Omit<CatalogEntry, "texts">; texts: string[] }>> {
+  async #pendingLabels(): Promise<Record<string, SaveLabels>> {
+    try {
+      return JSON.parse(await readFile(join(this.folder, LABELS_PENDING), "utf8"));
+    } catch {
+      return {};
+    }
+  }
+
+  async #pending(): Promise<Record<string, { info: Omit<CatalogEntry, "texts" | "labels">; texts: string[] }>> {
     try {
       return JSON.parse(await readFile(join(this.folder, PENDING), "utf8"));
     } catch {
@@ -1007,7 +1095,7 @@ export class History {
   }
 
   /** Notes a save for the catalog; flushCatalog puts it on main. */
-  async #pend(info: Omit<CatalogEntry, "texts">, text: string): Promise<void> {
+  async #pend(info: Omit<CatalogEntry, "texts" | "labels">, text: string): Promise<void> {
     const pending = await this.#pending();
     const old = pending[info.branch];
     pending[info.branch] = { info: old ? withTitle(info, old.info, info) : info, texts: [...new Set([...(old?.texts ?? []), text])] };
@@ -1134,6 +1222,9 @@ export const TITLE_TRAILER = "Highwater-Title";
 export const RENAMED_FILE_TRAILER = "Highwater-Renamed-File";
 
 /** A title as one line, its spaces collapsed. */
+/** The longest label kept, in characters (a label names a save; it isn't a note). */
+export const LABEL_MAX = 100;
+
 function oneLine(text: string): string {
   return text.replace(/\s+/g, " ").trim();
 }

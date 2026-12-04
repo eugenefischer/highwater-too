@@ -2,7 +2,7 @@
   "name": "highwater-too",
   "displayName": "Highwater Too",
   "description": "Write screenplays and manuscripts in .highland files, with preview and PDF export, plus a git writing history.",
-  "version": "0.6.96",
+  "version": "0.6.97",
   "private": true,
   "publisher": "eugenefischer",
   "license": "MIT",
@@ -265,6 +265,11 @@
         "title": "Export Writing History…",
         "category": "Highwater Too",
         "icon": "$(export)"
+      },
+      {
+        "command": "highwater.labelCurrentVersion",
+        "title": "Label Current Version…",
+        "category": "Highwater Too"
       },
       {
         "command": "highwater.connectToWork",
@@ -1762,6 +1767,10 @@
         {
           "command": "highwater.exportHistory",
           "when": "highwater.docLang =~ /^highland-/"
+        },
+        {
+          "command": "highwater.labelCurrentVersion",
+          "when": "highwater.docLang =~ /^highland-/ && config.highwater.writingHistory"
         },
         {
           "command": "highwater.connectToWork",

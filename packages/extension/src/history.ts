@@ -5,7 +5,7 @@ import { workTitle } from "./work-title.ts";
 import { idForm, idLineAddition, noteId } from "./extras-folder.ts";
 import { formOf, type CommitInfo, type SaveKind, type SaveMeta } from "@highwater/history";
 import * as vscode from "vscode";
-import { ask } from "./ask.ts";
+import { ask, askText } from "./ask.ts";
 import { SCHEME } from "./fs-provider.ts";
 import { HistoryMirror } from "./mirror.ts";
 import { BundleStore, splitBundlePath } from "./store.ts";
@@ -24,6 +24,9 @@ import { modeFromFileName } from "@highwater/parser";
 
 const NOTICE_KEY = "highwater.historyNoticeShown";
 
+/** A save, with the writer's label on it if it has one. */
+export type LabelledCommit = CommitInfo & { label?: string };
+
 /** The writing history, for the Highwater Editor's sidebar (set by registerHistory). */
 export let historyApi:
   | {
@@ -32,9 +35,13 @@ export let historyApi:
        * page at a time, `more` saying older ones remain), and whether its history is on, paused,
        * off, or not begun.
        */
-      saves(key: string, limit: number): Promise<{ state: "on" | "paused" | "off" | "none"; commits: CommitInfo[]; more: boolean }>;
-      /** One of a document's saves by its hash, however old; null if it isn't one of them. */
-      save(key: string, hash: string): Promise<CommitInfo | null>;
+      saves(key: string, limit: number, labelledOnly?: boolean): Promise<{ state: "on" | "paused" | "off" | "none"; commits: LabelledCommit[]; more: boolean }>;
+      /** Labels one of a document's saves, or clears its label (null or blank); false if it isn't one of its saves. */
+      label(key: string, hash: string, label: string | null): Promise<boolean>;
+      /** A work's labels, by commit hash. */
+      labels(branch: string): Promise<Map<string, string>>;
+      /** One of a document's saves by its hash, however old, with its label; null if it isn't one of them. */
+      save(key: string, hash: string): Promise<LabelledCommit | null>;
       /** True once the document holds the save's text (false if cancelled or it failed). */
       revert(key: string, hash: string): Promise<boolean>;
       /** A save's text (the script), for comparing in the page. */
@@ -262,16 +269,30 @@ export function registerHistory(context: vscode.ExtensionContext, store: BundleS
   const { openWork, connectToWork, restoreWork, openFile, pulled } = restoreCommands({ history, historyRoot, enabled, mirror, connector, store, extras, focus, settle, lookup, commitNow, updateStatus, view, works, worksHost, askedJoins });
   // For the Highwater Editor's sidebar (sidebar-host.ts): the same history, for one document.
   historyApi = {
-    async saves(key, limit) {
+    async saves(key, limit, labelledOnly = false) {
       if (!enabled()) return { state: "off", commits: [], more: false };
       const r = await peek(key).catch(() => null);
+      const state = !r ? "none" : r.paused ? "paused" : "on";
+      if (!r) return { state, commits: [], more: false };
+      const labels = await history().labels(r.branch, { wait: false });
+      const withLabel = (c: CommitInfo): LabelledCommit => (labels.has(c.hash) ? { ...c, label: labels.get(c.hash)! } : c);
+      if (labelledOnly) {
+        // Only the labelled saves, all of them: there are few, wherever they are in the history.
+        const found = await Promise.all([...labels.keys()].map((hash) => history().save(r.id, hash)));
+        const commits = found.filter((c): c is CommitInfo => c !== null).sort((a, b) => b.date.getTime() - a.date.getTime());
+        return { state, commits: commits.map(withLabel), more: false };
+      }
       // One more than asked for says whether older saves remain.
-      const commits = r ? await history().log(r.id, limit + 1) : [];
-      return { state: !r ? "none" : r.paused ? "paused" : "on", commits: commits.slice(0, limit), more: commits.length > limit };
+      const commits = await history().log(r.id, limit + 1);
+      return { state, commits: commits.slice(0, limit).map(withLabel), more: commits.length > limit };
     },
+    label: (key, hash, label) => labelSave(key, hash, label),
+    labels: (branch) => history().labels(branch, { wait: false }),
     async save(key, hash) {
       const r = await peek(key).catch(() => null);
-      return r ? history().save(r.id, hash) : null;
+      const save = r ? await history().save(r.id, hash) : null;
+      const label = save && (await history().labels(r!.branch, { wait: false })).get(save.hash);
+      return save && label ? { ...save, label } : save;
     },
     async revert(key, hash) {
       const r = await lookup(key);
@@ -289,6 +310,42 @@ export function registerHistory(context: vscode.ExtensionContext, store: BundleS
       return { dispose: () => (a.dispose(), b.dispose(), c.dispose(), d.dispose()) };
     },
   };
+  /**
+   * Labels a save, or clears its label: kept in the catalog, which goes to main with the next push
+   * (with no mirror, now), as a save's does. False if it isn't one of the document's saves.
+   */
+  async function labelSave(key: string, hash: string, label: string | null): Promise<boolean> {
+    if (!enabled()) return false;
+    const r = await lookup(key);
+    if (!r || !(await history().label(r.id, hash, label))) return false;
+    if (mirror.url) mirror.afterSave();
+    else await history().flushCatalog();
+    view.refresh();
+    works.refresh();
+    return true;
+  }
+
+  /** Label Current Version…: saves any changes first, then labels the latest save (the version just sent off, say). */
+  async function labelCurrentVersion(): Promise<void> {
+    const key = focus.key ?? null;
+    if (!key) return void vscode.window.showInformationMessage("Open a document to label its current version.");
+    if (!enabled()) return void vscode.window.showInformationMessage("Turn the writing history on to label saves.");
+    if (connector.undecided(key)) return void vscode.window.showWarningMessage(`First choose how ${basename(key)} continues: click Choose in the status bar.`);
+    const found = await lookup(key);
+    if (found?.paused) return void vscode.window.showInformationMessage(`The writing history is off for ${basename(key)}, so its current version isn't recorded to label.`);
+    const doc = await documentFor(key);
+    if (doc.isDirty && !(await doc.save())) return void vscode.window.showErrorMessage(`${basename(key)} could not be saved, so its current version was not labelled.`);
+    await settle(key);
+    const r = await lookup(key);
+    const latest = r ? (await history().log(r.id, 1))[0] : undefined;
+    if (!r || !latest) return void vscode.window.showInformationMessage(`${basename(key)} has no saves to label yet.`);
+    const current = (await history().labels(r.branch)).get(latest.hash);
+    const label = await askText({ title: "Label Current Version", prompt: `A label for the save of ${latest.date.toLocaleString([], { dateStyle: "medium", timeStyle: "short" })} (empty to remove it)`, placeHolder: "For example: Sent to agent", value: current ?? "" });
+    if (label === undefined) return;
+    await labelSave(key, latest.hash, label.trim() ? label : null);
+  }
+  context.subscriptions.push(vscode.commands.registerCommand("highwater.labelCurrentVersion", () => labelCurrentVersion()));
+
   // Works another computer deleted, removed here whenever main comes in (pull, push or fetch).
   context.subscriptions.push(mirror.onDidRemoveDeleted((removed) => void deletedElsewhere(worksHost, removed)));
 

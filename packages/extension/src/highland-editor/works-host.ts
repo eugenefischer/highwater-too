@@ -53,10 +53,17 @@ export function worksHost(post: (msg: ToPage) => void): WorksHost {
     const limit = (shown.get(node.work.branch) ?? 0) + (older || !shown.has(node.work.branch) ? SAVES_PAGE : 0);
     shown.set(node.work.branch, limit);
     const { saves, more } = await historyApi.works.savesOf(node, limit).catch(() => ({ saves: [] as WorkNode[], more: false }));
+    const labels = await historyApi.labels(node.work.branch).catch(() => new Map<string, string>());
     post({
       type: "workSaves",
       i,
-      saves: saves.map((n) => (n.kind === "save" ? { at: n.commit.date.getTime(), ...parseSave(n.commit.message) } : null)).filter((s): s is WorkSaveRow => s !== null),
+      saves: saves
+        .map((n) => {
+          if (n.kind !== "save") return null;
+          const label = labels.get(n.commit.hash);
+          return { at: n.commit.date.getTime(), ...parseSave(n.commit.message), ...(label ? { label } : {}) };
+        })
+        .filter((s): s is WorkSaveRow => s !== null),
       more,
     });
   };

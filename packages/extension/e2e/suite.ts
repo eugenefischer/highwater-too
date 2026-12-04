@@ -383,6 +383,53 @@ const tests: [string, () => Promise<void>][] = [
     },
   ],
   [
+    "Label Current Version… saves unsaved changes first, then labels that save in the catalog",
+    async () => {
+      const historyDir = join(dir, "history-labels");
+      await vscode.workspace.getConfiguration("highwater").update("historyFolder", historyDir, vscode.ConfigurationTarget.Global);
+      await vscode.workspace.getConfiguration("highwater").update("writingHistory", true, vscode.ConfigurationTarget.Global);
+      try {
+        const path = await copyOf("Labels");
+        const doc = await openScript(path);
+        const repo = join(historyDir, "history.git");
+        const branch = () => {
+          try {
+            const index = JSON.parse(readFileSync(join(historyDir, "index.json"), "utf8")) as { documents: Record<string, { branch: string }> };
+            return Object.values(index.documents)[0]?.branch ?? null;
+          } catch {
+            return null;
+          }
+        };
+        const latest = () => {
+          const b = branch();
+          return b ? execFileSync("git", ["log", "-1", "--format=%H%x00%s", b], { cwd: repo, encoding: "utf8" }).trim().split("\0") : [];
+        };
+        const labels = (): Record<string, { label: string | null }> => {
+          const b = branch();
+          try {
+            return b ? JSON.parse(execFileSync("git", ["show", `main:works/${b.replace("works/", "")}/labels.json`], { cwd: repo, encoding: "utf8" })) : {};
+          } catch {
+            return {};
+          }
+        };
+        await typeAtEnd(doc.uri, "\n\nThe version sent off.");
+        assert.ok(doc.isDirty);
+        await vscode.commands.executeCommand("highwater.test.answer", "Sent to agent");
+        await vscode.commands.executeCommand("highwater.labelCurrentVersion");
+        assert.ok(!doc.isDirty, "the unsaved changes were saved first");
+        const [hash, message] = latest();
+        assert.ok(message?.startsWith("Save"), message);
+        assert.ok(execFileSync("git", ["show", `${hash}:text.fountain`], { cwd: repo, encoding: "utf8" }).includes("The version sent off."), "the labelled save holds the changes");
+        await waitFor("the label in the catalog", () => labels()[hash!]?.label === "Sent to agent", 20_000);
+        const asked = (await vscode.commands.executeCommand("highwater.test.asked")) as { kind: string; message: string }[];
+        assert.ok(asked.some((a) => a.kind === "text" && a.message === "Label Current Version"), JSON.stringify(asked));
+        assert.ok(execFileSync("git", ["show", "main:README.md"], { cwd: repo, encoding: "utf8" }).includes("| Sent to agent |"), "the README lists it");
+      } finally {
+        await vscode.workspace.getConfiguration("highwater").update("writingHistory", false, vscode.ConfigurationTarget.Global);
+      }
+    },
+  ],
+  [
     "gives a plain .fountain file a Bin and Scratchpad, kept and recorded with the writing history",
     async () => {
       const historyDir = join(dir, "history");

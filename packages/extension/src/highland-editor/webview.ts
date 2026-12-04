@@ -746,7 +746,7 @@ window.addEventListener("message", (event: MessageEvent) => {
   else if (msg.type === "togglePreview") togglePreview();
   else if (msg.type === "compare") {
     if (pages.shown) pages.hide();
-    compare.start(msg.base, msg.hash, msg.at);
+    compare.start(msg.base, msg.hash, msg.at, msg.label);
   }
   else if (msg.type === "compareRefused") compare.refused();
   else if (msg.type === "compareEnd") compare.end();

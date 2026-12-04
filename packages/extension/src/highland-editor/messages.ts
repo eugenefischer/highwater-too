@@ -58,6 +58,8 @@ export interface HistorySave {
   note: string;
   delta: string;
   words: string;
+  /** The writer's label on it ("Sent to agent"), if any. */
+  label?: string;
 }
 
 export interface MenuItem {
@@ -82,6 +84,8 @@ export interface HistoryMessage {
   saves: HistorySave[];
   /** Older saves remain: the list shows the latest, a page at a time (SAVES_PAGE). */
   more: boolean;
+  /** Only the labelled saves are listed (the gear menu's Show Only Labelled Saves). */
+  labelledOnly: boolean;
   state: "on" | "paused" | "off" | "none";
   document: boolean;
   mirror: MirrorStatus | null;
@@ -104,6 +108,7 @@ export interface WorkSaveRow {
   note: string;
   delta: string;
   words: string;
+  label?: string;
 }
 
 export interface PdfMessage {
@@ -155,7 +160,7 @@ export type ToPage =
   | { type: "nextMisspelling" }
   | { type: "counts"; characters: number; words: number; pages: number | null }
   /** Compare with a save: its text as the page holds text, and when it was saved (ms). */
-  | { type: "compare"; base: string; hash: string; at: number }
+  | { type: "compare"; base: string; hash: string; at: number; label?: string }
   /** An edit from the extension (a writing key, a Bin item) was refused while comparing. */
   | { type: "compareRefused" }
   /** Back to the text (a revert from the comparison went through). */
@@ -241,6 +246,8 @@ export type FromPage =
   | { type: "historyCommand"; command: string }
   | { type: "historyCompare"; hash: string }
   | { type: "historyRevert"; hash: string }
+  /** Label… on a save: its new label, or null (or blank) to remove it. */
+  | { type: "historyLabel"; hash: string; label: string | null }
   /** The Writing History was scrolled to its end: the next page of older saves. */
   | { type: "historyOlder" }
   | { type: "worksRefresh" }

@@ -129,6 +129,12 @@ section.dropping .sb-scroll { outline: 2px dashed color-mix(in srgb, var(--nav-a
 .hist-row .sb-row-tools { position: absolute; top: 2px; right: 3px; display: none; }
 .hist-row.selected .sb-row-tools { display: flex; }
 .hist-row .sb-row-detail { white-space: normal; }
+/* A save's label: the writer's name for it ("Sent to agent"). */
+.hist-label { font-weight: 600; overflow-wrap: anywhere; }
+.work-save-label { padding: 0 4px 3px; }
+.hist-label-edit { display: block; box-sizing: border-box; width: 100%; margin: 2px 0; font: inherit; padding: 2px 6px; color: var(--hl-panel-fg); background: color-mix(in srgb, var(--hl-panel-fg) 6%, var(--hl-panel-bg)); border: 1px solid var(--hl-accent); border-radius: 4px; outline: none; }
+.hist-filter { display: flex; align-items: baseline; gap: 8px; padding: 4px 8px; color: var(--nav-muted); font-size: 0.9em; }
+.hist-filter-all { margin-left: auto; padding: 0; border: 0; background: none; color: var(--hl-accent); font: inherit; cursor: pointer; }
 #histstatus { flex: 1; min-width: 0; color: var(--nav-muted); font-size: 0.85em; line-height: 1.35; }
 #histstate, #histmirror { display: inline-block; white-space: nowrap; max-width: 100%; overflow: hidden; text-overflow: ellipsis; vertical-align: top; }
 #histstate.disabled { color: var(--hl-section); }

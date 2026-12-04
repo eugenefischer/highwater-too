@@ -21,9 +21,14 @@ import { debounce } from "../debounce.ts";
 
 const STATE_KEY = "highwater.sidebar";
 
+/** The gear menu's Show Only Labelled Saves and Show All Saves: the panel's own, not VS Code commands. */
+const LABELLED_ONLY = "labelledOnly";
+const LABELLED_ALL = "allSaves";
+
 /** What the Writing History panel's buttons and gear menu may run. */
 const HISTORY_COMMANDS = new Set([
   "highwater.toggleDocumentHistory",
+  "highwater.labelCurrentVersion",
   "highwater.exportHistory",
   "highwater.connectToWork",
   "highwater.linkHistoryToFile",
@@ -146,13 +151,16 @@ export function sidebarHost(context: vscode.ExtensionContext, store: () => Bundl
   // mirror for the panel's foot, and the actions for its gear menu.
   // How many saves the list holds: a page more each time it is scrolled to the end.
   let historyShown = SAVES_PAGE;
+  /** Show Only Labelled Saves (the gear menu), kept for every document and the next time VS Code starts. */
+  const LABELLED_KEY = "highwater.historyLabelledOnly";
   const sendHistory = async () => {
+    const labelledOnly = context.globalState.get<boolean>(LABELLED_KEY, false);
     const k = bundle() ?? plain();
     const name = k ? basename(k) : "";
     const config = vscode.workspace.getConfiguration("highwater");
     const remote = !!config.get<string>("historyRemote", "").trim();
     const mirror = historyApi?.mirror();
-    const { state, commits, more } = historyApi && k ? await historyApi.saves(k, historyShown).catch(() => ({ state: "none" as const, commits: [], more: false })) : { state: "none" as const, commits: [], more: false };
+    const { state, commits, more } = historyApi && k ? await historyApi.saves(k, historyShown, labelledOnly).catch(() => ({ state: "none" as const, commits: [], more: false })) : { state: "none" as const, commits: [], more: false };
     const off = !config.get<boolean>("writingHistory", true);
     const note = !k
       ? "Save the document to start its writing history."
@@ -160,15 +168,20 @@ export function sidebarHost(context: vscode.ExtensionContext, store: () => Bundl
         ? "The writing history is off (highwater.writingHistory)."
         : commits.length
           ? ""
-          : state === "paused"
+          : labelledOnly && state !== "none"
+            ? "No labelled saves. To label one, select it and click Label…, or choose Label Current Version… in this menu."
+            : state === "paused"
             ? "The writing history is off for this document."
             : "No saves yet: the history starts with the next save.";
-    const saves = commits.map((c) => ({ hash: c.hash, at: c.date.getTime(), ...parseSave(c.message) }));
+    const saves = commits.map((c) => ({ hash: c.hash, at: c.date.getTime(), ...parseSave(c.message), ...(c.label ? { label: c.label } : {}) }));
     // EJ (2026-11-18): the mirror's set-up and sign-in and the folder's location are in Settings → Backup.
     const menu: { label: string; command: string; sep?: boolean }[] = [
       ...(remote ? [{ label: "Sync Writing History Now", command: "highwater.pushHistoryNow" }] : []),
       ...(k ? [{ label: "Connect to a Work's History…", command: "highwater.connectToWork" }] : []),
       { label: "Reveal Writing History Folder", command: "highwater.openHistoryFolder" },
+      ...(k && !off ? [{ label: "Label Current Version…", command: "highwater.labelCurrentVersion", sep: true }] : []),
+      // A pair, as the editor's on/off items are (EJ).
+      ...(k && !off ? [labelledOnly ? { label: "Show All Saves", command: LABELLED_ALL } : { label: "Show Only Labelled Saves", command: LABELLED_ONLY }] : []),
       ...(k && !off ? [{ label: state === "paused" ? "Enable History for This Document" : "Disable History for This Document", command: "highwater.toggleDocumentHistory", sep: true }] : []),
       { label: "Manage Writing History…", command: "highwater.manageWritingHistory", sep: !(k && !off) },
     ];
@@ -178,6 +191,7 @@ export function sidebarHost(context: vscode.ExtensionContext, store: () => Bundl
       note,
       saves,
       more,
+      labelledOnly,
       state: off ? "off" : state,
       document: !!k,
       mirror: remote && mirror ? { at: mirror.at?.getTime() ?? null, error: mirror.error, signIn: mirror.signIn, busy: mirror.busy } : null,
@@ -191,8 +205,9 @@ export function sidebarHost(context: vscode.ExtensionContext, store: () => Bundl
     const k = bundle() ?? plain();
     if (!k || !historyApi) return;
     try {
-      const when = at ?? (await historyApi.save(k, hash))?.date ?? new Date();
-      post({ type: "compare", hash, at: when.getTime(), base: pageForm(await historyApi.saveText(hash)) });
+      const save = await historyApi.save(k, hash);
+      const when = at ?? save?.date ?? new Date();
+      post({ type: "compare", hash, at: when.getTime(), base: pageForm(await historyApi.saveText(hash)), ...(save?.label ? { label: save.label } : {}) });
     } catch (e) {
       void vscode.window.showErrorMessage(`Could not read that save: ${(e as Error).message}`);
     }
@@ -293,6 +308,11 @@ export function sidebarHost(context: vscode.ExtensionContext, store: () => Bundl
         const k = bundle() ?? plain();
         // Reverted (not cancelled): a comparison with that save ends, back to the text.
         if (k && historyApi) void historyApi.revert(k, msg.hash).then((done) => done && post({ type: "compareEnd" }));
+      } else if (msg.type === "historyLabel" && typeof msg.hash === "string" && (typeof msg.label === "string" || msg.label === null)) {
+        const k = bundle() ?? plain();
+        if (k && historyApi) void historyApi.label(k, msg.hash, msg.label).then(() => sendHistory());
+      } else if (msg.type === "historyCommand" && (msg.command === LABELLED_ONLY || msg.command === LABELLED_ALL)) {
+        void context.globalState.update(LABELLED_KEY, msg.command === LABELLED_ONLY).then(() => sendHistory());
       } else if (msg.type === "historyCommand" && typeof msg.command === "string" && HISTORY_COMMANDS.has(msg.command)) {
         void vscode.commands.executeCommand(msg.command).then(() => sendHistory());
       } else if (!works.handle(msg)) return false;

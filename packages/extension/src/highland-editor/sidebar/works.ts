@@ -237,6 +237,12 @@ export class WorksPanel {
       delta.textContent = save.delta;
       row.append(when, kind, delta);
       box.append(row);
+      if (save.label) {
+        const label = document.createElement("div");
+        label.className = "hist-label work-save-label";
+        label.textContent = save.label;
+        box.append(label);
+      }
     }
     if (this.#saves && this.#savesMore && w.kind !== "remote") {
       box.append(olderRow());

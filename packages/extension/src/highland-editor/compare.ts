@@ -24,6 +24,8 @@ export class Compare {
   #base = "";
   #hash = "";
   #at = 0;
+  /** The compared save's label, if it has one. */
+  #label = "";
   readonly #bar: HTMLElement;
   #hintTimer: ReturnType<typeof setTimeout> | undefined;
   /** True while a save is being compared. */
@@ -61,12 +63,13 @@ export class Compare {
   }
 
   /** Compares the text now with a save's (`base`, as the page holds text), saved at `at` (ms). */
-  start(base: string, hash: string, at: number): void {
+  start(base: string, hash: string, at: number, label?: string): void {
     const v = this.view();
     if (!v) return;
     this.#base = base;
     this.#hash = hash;
     this.#at = at;
+    this.#label = label ?? "";
     const top = this.topOffset();
     this.#apply();
     this.active = true;
@@ -171,12 +174,12 @@ export class Compare {
     return (v && getChunks(v.state)?.chunks) || [];
   }
 
-  /** "Comparing with Nov 10, 3:42 PM · 4 changes", and which change the cursor is at. */
+  /** "Comparing with Nov 10, 3:42 PM · 4 changes" (with a label: "Comparing with Sent to agent, Nov 10, 3:42 PM"), and which change the cursor is at. */
   #describe(): void {
     const chunks = this.#chunks();
     const n = chunks.length;
     const when = new Date(this.#at).toLocaleString([], { month: "short", day: "numeric", year: new Date(this.#at).getFullYear() === new Date().getFullYear() ? undefined : "numeric", hour: "numeric", minute: "2-digit" });
-    this.#bar.querySelector(".cmp-what")!.textContent = `Comparing with ${when} · ${n === 0 ? "no changes" : n === 1 ? "1 change" : `${n.toLocaleString()} changes`}`;
+    this.#bar.querySelector(".cmp-what")!.textContent = `Comparing with ${this.#label ? `${this.#label}, ` : ""}${when} · ${n === 0 ? "no changes" : n === 1 ? "1 change" : `${n.toLocaleString()} changes`}`;
     for (const b of this.#bar.querySelectorAll<HTMLButtonElement>(".cmp-prev, .cmp-next")) b.disabled = n === 0;
     const head = this.view()?.state.selection.main.head ?? 0;
     const i = chunks.findIndex((c) => head >= c.fromB && head <= Math.max(c.fromB, c.toB));

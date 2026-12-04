@@ -4,7 +4,7 @@ import { mkdtemp, readFile, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
-import { commitMessage, formOf, History, mergeMain, moveHistory, readCatalog, textHash, wordCount } from "../src/index.ts";
+import { commitMessage, formOf, History, LABEL_MAX, laterLabel, mergeMain, moveHistory, readCatalog, readme, textHash, wordCount } from "../src/index.ts";
 
 const folder = () => mkdtemp(join(tmpdir(), "highwater-history-"));
 const script = "INT. HOUSE - DAY\n\nShe enters.\n\nBOB\nHello there.\n";
@@ -436,5 +436,98 @@ describe("titles and renames", () => {
       const [w] = readCatalog(merged).works;
       expect(w).toMatchObject({ title: "New", titleAt: "2026-11-01T10:00:00Z", lastSave: "2026-11-01T11:00:00Z" });
     }
+  });
+});
+
+describe("labels on saves", () => {
+  const long = Array.from({ length: 60 }, (_, i) => `Line ${i} of the story.`).join("\n") + "\n";
+  const meta = (file: string) => ({ form: formOf(file), file });
+  const threeSaves = async () => {
+    const h = new History(await folder());
+    const doc = await h.resolve({ id: null, path: "/w/Novel.highland", text: long });
+    for (let n = 1; n <= 3; n++) await h.commit(doc.id, { scriptName: "text.md", script: `${long}Draft ${n}.\n` }, "save", new Date(Date.UTC(2026, 11, n, 9)), undefined, meta("Novel.highland"));
+    const [third, second, first] = await h.log(doc.id);
+    return { h, doc, first: first!, second: second!, third: third! };
+  };
+
+  it("labels a save, relabels it, clears it, and keeps only one line of a sensible length", async () => {
+    const { h, doc, first, second } = await threeSaves();
+    expect(await h.label(doc.id, second.hash, "  Sent to\n agent ")).toMatchObject({ hash: second.hash });
+    await h.label(doc.id, first.hash, "Draft 1");
+    expect([...(await h.labels(doc.branch))]).toEqual([
+      [second.hash, "Sent to agent"],
+      [first.hash, "Draft 1"],
+    ]);
+    await h.label(doc.id, second.hash, "Sent to agent (revised)", new Date(Date.now() + 1000));
+    await h.label(doc.id, first.hash, null, new Date(Date.now() + 1000));
+    expect([...(await h.labels(doc.branch))]).toEqual([[second.hash, "Sent to agent (revised)"]]);
+    // A blank label clears it too; a long one is cut.
+    await h.label(doc.id, second.hash, "   ", new Date(Date.now() + 2000));
+    expect((await h.labels(doc.branch)).size).toBe(0);
+    await h.label(doc.id, second.hash, "x".repeat(300), new Date(Date.now() + 3000));
+    expect((await h.labels(doc.branch)).get(second.hash)).toHaveLength(LABEL_MAX);
+  });
+
+  it("labels only the work's own saves", async () => {
+    const { h, doc } = await threeSaves();
+    const other = await h.resolve({ id: null, path: "/w/Other.md", text: "# Other\n" });
+    const c = await h.commit(other.id, { scriptName: "text.md", script: "# Other\n" }, "save");
+    expect(await h.label(doc.id, c!.hash, "Not mine")).toBeNull();
+    expect(await h.label(doc.id, "0123456789abcdef0123456789abcdef01234567", "Nothing")).toBeNull();
+    expect((await h.labels(doc.branch)).size).toBe(0);
+  });
+
+  it("puts labels in the catalog on main, without changing a commit, and lists them in the README", async () => {
+    const { h, doc, second, third } = await threeSaves();
+    const tips = gitIn(h.repo, "rev-parse", doc.branch);
+    await h.label(doc.id, second.hash, "Sent | to agent");
+    // Kept here until the catalog is flushed, and read meanwhile.
+    expect(gitIn(h.repo, "ls-tree", "-r", "--name-only", "main")).toBe("README.md");
+    expect((await h.labels(doc.branch)).get(second.hash)).toBe("Sent | to agent");
+    expect(await h.flushCatalog()).toBe(true);
+    const slug = doc.branch.replace("works/", "");
+    const file = JSON.parse(gitIn(h.repo, "show", `main:works/${slug}/labels.json`));
+    expect(file).toEqual({ [second.hash]: { label: "Sent | to agent", at: expect.any(String), saved: "2026-12-02T09:00:00.000Z" } });
+    expect(gitIn(h.repo, "rev-parse", doc.branch)).toBe(tips);
+    const text = gitIn(h.repo, "show", "main:README.md");
+    expect(text).toContain("## Labelled saves");
+    expect(text).toContain(`| Novel | Sent \\| to agent | 2026-12-02 | \`${second.hash.slice(0, 10)}\` |`);
+    expect((await h.labels(doc.branch)).get(second.hash)).toBe("Sent | to agent");
+    // Cleared: the README no longer lists it, but the catalog keeps the clearing.
+    await h.label(doc.id, second.hash, null);
+    await h.label(doc.id, third.hash, "Final");
+    await h.flushCatalog();
+    expect(JSON.parse(gitIn(h.repo, "show", `main:works/${slug}/labels.json`))[second.hash]).toMatchObject({ label: null });
+    expect(gitIn(h.repo, "show", "main:README.md")).not.toContain("Sent");
+    expect(gitIn(h.repo, "show", "main:README.md")).toContain("| Novel | Final |");
+  });
+
+  it("keeps no labelled-saves section in the README while no save has a label", () => {
+    expect(readme([{ title: "A", branch: "works/A-x" }])).not.toContain("Labelled saves");
+    expect(readme([{ title: "A", branch: "works/A-x", labels: [] }])).not.toContain("Labelled saves");
+  });
+
+  it("merges two computers' labels save by save: the later label wins, a later clearing too, and a deletion takes them", () => {
+    const l = (label: string | null, at: string) => ({ label, at, saved: "2026-12-01T00:00:00.000Z" });
+    const file = (labels: Record<string, ReturnType<typeof l>>) => JSON.stringify(labels);
+    const mine = new Map([
+      ["works/A-x/labels.json", file({ aaa: l("Mine, later", "2026-12-05T10:00:00Z"), bbb: l("Only mine", "2026-12-05T09:00:00Z"), ccc: l("Kept", "2026-12-05T09:00:00Z") })],
+      ["works/B-y/labels.json", file({ ddd: l("Gone", "2026-12-05T09:00:00Z") })],
+    ]);
+    const theirs = new Map([
+      ["works/A-x/labels.json", file({ aaa: l("Theirs, earlier", "2026-12-05T08:00:00Z"), eee: l("Only theirs", "2026-12-05T09:00:00Z"), ccc: l(null, "2026-12-05T11:00:00Z") })],
+      ["deleted/B-y.json", JSON.stringify({ id: "y", branch: "works/B-y", deleted: "2026-12-05T12:00:00Z" })],
+    ]);
+    const one = mergeMain(mine, theirs);
+    const two = mergeMain(theirs, mine);
+    // Both computers end with the same file.
+    expect(one.get("works/A-x/labels.json")).toBe(two.get("works/A-x/labels.json"));
+    const merged = JSON.parse(one.get("works/A-x/labels.json")!);
+    expect(Object.fromEntries(Object.entries(merged).map(([h, v]) => [h, (v as { label: string | null }).label]))).toEqual({ aaa: "Mine, later", bbb: "Only mine", ccc: null, eee: "Only theirs" });
+    expect(one.has("works/B-y/labels.json")).toBe(false);
+    // The same time on both: the same choice on both.
+    const a = l("A", "2026-12-05T10:00:00Z");
+    const b = l("B", "2026-12-05T10:00:00Z");
+    expect(laterLabel(a, b)).toBe(laterLabel(b, a));
   });
 });

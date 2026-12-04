@@ -357,4 +357,30 @@ describe("Mirror", () => {
     expect(gitIn(h.folder, "bundle", "list-heads", file)).toContain(doc.branch);
     expect(gitIn(h.folder, "bundle", "list-heads", file)).not.toContain("main");
   });
+
+  it("brings labels to the other computer, where the label set later wins", async () => {
+    const remote = join(await temp(), "remote.git");
+    execFileSync("git", ["init", "-q", "--bare", remote]);
+    const a = new History(await temp());
+    const doc = await a.resolve({ id: "doc-1", path: "/desk/Script.highland", text: script });
+    const first = await a.commit(doc.id, { scriptName: "text.fountain", script }, "save", new Date(), undefined, meta("Script.highland"));
+    await a.commit(doc.id, { scriptName: "text.fountain", script: `${script}\nMore.\n` }, "save", new Date(), undefined, meta("Script.highland"));
+    await a.label(doc.id, first!.hash, "Draft 1", new Date("2026-12-05T09:00:00Z"));
+    expect(await a.exclusive(() => new Mirror(a, remote).push())).toMatchObject({ ok: true });
+
+    const b = new History(await temp());
+    await b.exclusive(() => new Mirror(b, remote).pull());
+    await b.exclusive(() => new Mirror(b, remote).fetchWork(doc.branch));
+    await b.claim({ id: "doc-1", branch: doc.branch }, "/laptop/Script.highland");
+    expect((await b.labels(doc.branch)).get(first!.hash)).toBe("Draft 1");
+
+    // Both relabel the same save before hearing from each other: the later label wins on both.
+    await b.label(doc.id, first!.hash, "Laptop, later", new Date("2026-12-05T11:00:00Z"));
+    await a.label(doc.id, first!.hash, "Desktop, earlier", new Date("2026-12-05T10:00:00Z"));
+    expect(await a.exclusive(() => new Mirror(a, remote).push())).toMatchObject({ ok: true });
+    expect(await b.exclusive(() => new Mirror(b, remote).push())).toMatchObject({ ok: true });
+    await a.exclusive(() => new Mirror(a, remote).pull());
+    expect((await a.labels(doc.branch)).get(first!.hash)).toBe("Laptop, later");
+    expect((await b.labels(doc.branch)).get(first!.hash)).toBe("Laptop, later");
+  });
 });
