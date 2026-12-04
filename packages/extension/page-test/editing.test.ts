@@ -314,7 +314,7 @@ describe("the caret where a paragraph wraps (caret-rules.ts)", () => {
       const d: string = v.state.doc.toString();
       const frames = () => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
       const S = v.state.selection.constructor;
-      const steps: { at: number; drawn: [number, number]; want: [number, number]; limit: number; past: boolean }[][] = [];
+      const steps: { at: number; drawn: [number, number]; want: [number, number]; limit: number; edge: number; past: boolean }[][] = [];
       for (let n = 1; n < d.length; n++) {
         const a = v.coordsAtPos(n, -1), b = v.coordsAtPos(n, 1);
         if (!a || !b || b.top - a.top <= 3 || d.slice(n - 2, n) !== "  ") continue;
@@ -330,7 +330,7 @@ describe("the caret where a paragraph wraps (caret-rules.ts)", () => {
           const w = v.coordsAtPos(r.head, r.assoc < 0 ? -1 : 1);
           const box = v.scrollDOM.getBoundingClientRect();
           const edge = v.contentDOM.getBoundingClientRect().right - parseFloat(getComputedStyle(v.contentDOM).paddingRight);
-          walk.push({ at: r.head, drawn: [c.left, c.top] as [number, number], want: [w.left, w.top] as [number, number], limit: box.left + v.scrollDOM.clientWidth - 2, past: c.left > edge + 1 });
+          walk.push({ at: r.head, drawn: [c.left, c.top] as [number, number], want: [w.left, w.top] as [number, number], limit: box.left + v.scrollDOM.clientWidth - 2, edge, past: c.left > edge + 1 });
         }
         steps.push(walk);
       }
@@ -339,7 +339,8 @@ describe("the caret where a paragraph wraps (caret-rules.ts)", () => {
 
   for (const width of [1600, 1100, 900]) {
     it(`draws the caret where the text puts it after every hanging space, and moves it every press where there is room (${width} pixels wide)`, async () => {
-      const e = await openEditor(text, "markdown", { width, settings: { general: { columnWidth: "narrow" } } });
+      // Six spaces between words as well: more than fit past the column in a narrow window, fewer than in a wide one.
+      const e = await openEditor(`${text}\n${para.replace(/ /g, "      ")}\n`, "markdown", { width, settings: { general: { columnWidth: "narrow" } } });
       await e.page.locator(".cm-content").focus();
       const walks = await walkHanging(e);
       expect(walks.length).toBeGreaterThan(3);
@@ -359,11 +360,16 @@ describe("the caret where a paragraph wraps (caret-rules.ts)", () => {
           else expect(Math.abs(drawn[0] - before.drawn[0]) + Math.abs(drawn[1] - before.drawn[1]), `the press to ${at} moved the drawn caret`).toBeGreaterThan(2);
         }
       }
-      // Hanging spaces past the column's edge are shown there.
-      expect(past).toBeGreaterThan(0);
-      // With room on the right, nothing is held at the edge; in a window too narrow for it, some are.
-      if (width === 1600) expect(held).toBe(0);
-      if (width === 900) expect(held).toBeGreaterThan(0);
+      // How much room there is past the column's edge, in pixels (it differs a little from browser to browser: Ubuntu CI has less than here).
+      const room = Math.round(walks[0]![0]!.limit - walks[0]![0]!.edge);
+      // With room on the right (24 spaces here, a little less on Ubuntu CI), hanging spaces past the
+      // column's edge are shown there and nothing is held at the window's edge. With less than one
+      // space of room, the six-space runs are held there (and there may be no room at all: CI, 0.6.99).
+      if (width === 1600) {
+        expect(past, `room ${room}px`).toBeGreaterThan(0);
+        expect(held, `room ${room}px`).toBe(0);
+      }
+      if (width === 900) expect(held, `room ${room}px`).toBeGreaterThan(0);
       await e.close();
     });
   }

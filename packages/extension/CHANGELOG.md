@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.6.100
+
+- Tests only (Ubuntu CI was red on 0.6.99): the new caret test also expected, at every window width, a caret drawn past the column's edge. In the 900-pixel window there is less than one space of room past the column here, and none on Ubuntu, so that can't be expected there. The test now expects it only in the wide window, where there is room, and adds a paragraph with six spaces between words, so a narrow window always has spaces past the edge to hold the caret at. It passes with 16 pixels less room than here, as on Ubuntu.
+
 ## 0.6.99
 
 - Tests only (Ubuntu CI was red on 0.6.97): the caret test assumed the caret could always be drawn where the text puts it. After the third of three spaces hanging at a line's end, that place can be beyond the editor's right edge, where nothing can be drawn, so the caret stops at the edge. With `pre-wrap`, as in Highland 2, hanging spaces never wrap however many there are; EJ accepted the limit. The test now expects the caret at the edge in that case, and checks the caret as drawn after every press across hanging spaces, at three window widths: it moves every press wherever there is room, and in a wide window nothing is held at the edge.
