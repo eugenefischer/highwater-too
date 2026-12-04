@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.6.99
+
+- Tests only (Ubuntu CI was red on 0.6.97): the caret test assumed the caret could always be drawn where the text puts it. After the third of three spaces hanging at a line's end, that place can be beyond the editor's right edge, where nothing can be drawn, so the caret stops at the edge. With `pre-wrap`, as in Highland 2, hanging spaces never wrap however many there are; EJ accepted the limit. The test now expects the caret at the edge in that case, and checks the caret as drawn after every press across hanging spaces, at three window widths: it moves every press wherever there is room, and in a wide window nothing is held at the edge.
+
 ## 0.6.98
 
 - The Writing History's help (?) explains labels: what Label does, Label Current Version, and Show Only Labelled Saves (EJ's wording).

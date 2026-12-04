@@ -301,31 +301,79 @@ describe("the caret where a paragraph wraps (caret-rules.ts)", () => {
     });
   }
 
-  it("draws the caret where the place and side show, past the column's edge after hanging spaces, and hides the browser's", async () => {
+  /**
+   * In the page: from the end of the last word before each wrap with hanging spaces, presses → to
+   * the next line's start, and reads where the caret is drawn after each press (the drawn element,
+   * as the writer sees it), where the text puts it, and the furthest right it can be drawn: the
+   * scrolling area's visible edge. Nothing shows past that edge (EJ accepted this, 2026-12-05: with
+   * pre-wrap, as in Highland 2, spaces at a line's end hang however many there are).
+   */
+  const walkHanging = (e: Awaited<ReturnType<typeof openEditor>>) =>
+    e.page.evaluate(async () => {
+      const v = (window as any).highwaterTest.view;
+      const d: string = v.state.doc.toString();
+      const frames = () => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
+      const S = v.state.selection.constructor;
+      const steps: { at: number; drawn: [number, number]; want: [number, number]; limit: number; past: boolean }[][] = [];
+      for (let n = 1; n < d.length; n++) {
+        const a = v.coordsAtPos(n, -1), b = v.coordsAtPos(n, 1);
+        if (!a || !b || b.top - a.top <= 3 || d.slice(n - 2, n) !== "  ") continue;
+        let s = n;
+        while (d[s - 1] === " ") s--;
+        v.dispatch({ selection: S.create([S.cursor(s, 1)]), scrollIntoView: true });
+        const walk = [];
+        for (let p = s; p <= n; p++) {
+          if (p > s) v.contentDOM.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowRight", bubbles: true, cancelable: true }));
+          await frames();
+          const r = v.state.selection.main;
+          const c = document.querySelector(".hw-caret")!.getBoundingClientRect();
+          const w = v.coordsAtPos(r.head, r.assoc < 0 ? -1 : 1);
+          const box = v.scrollDOM.getBoundingClientRect();
+          const edge = v.contentDOM.getBoundingClientRect().right - parseFloat(getComputedStyle(v.contentDOM).paddingRight);
+          walk.push({ at: r.head, drawn: [c.left, c.top] as [number, number], want: [w.left, w.top] as [number, number], limit: box.left + v.scrollDOM.clientWidth - 2, past: c.left > edge + 1 });
+        }
+        steps.push(walk);
+      }
+      return steps;
+    });
+
+  for (const width of [1600, 1100, 900]) {
+    it(`draws the caret where the text puts it after every hanging space, and moves it every press where there is room (${width} pixels wide)`, async () => {
+      const e = await openEditor(text, "markdown", { width, settings: { general: { columnWidth: "narrow" } } });
+      await e.page.locator(".cm-content").focus();
+      const walks = await walkHanging(e);
+      expect(walks.length).toBeGreaterThan(3);
+      let past = 0;
+      let held = 0;
+      for (const walk of walks) {
+        for (let i = 0; i < walk.length; i++) {
+          const { at, drawn, want, limit } = walk[i]!;
+          // Where the text puts it, or the visible edge when that is further right.
+          expect(Math.abs(drawn[0] - Math.min(want[0], limit)), `place ${at}`).toBeLessThanOrEqual(1);
+          expect(Math.abs(drawn[1] - want[1]), `place ${at}`).toBeLessThanOrEqual(1);
+          if (walk[i]!.past) past++;
+          if (i === 0) continue;
+          const before = walk[i - 1]!;
+          const bothBeyond = before.want[0] >= before.limit && want[0] >= limit;
+          if (bothBeyond) held++;
+          else expect(Math.abs(drawn[0] - before.drawn[0]) + Math.abs(drawn[1] - before.drawn[1]), `the press to ${at} moved the drawn caret`).toBeGreaterThan(2);
+        }
+      }
+      // Hanging spaces past the column's edge are shown there.
+      expect(past).toBeGreaterThan(0);
+      // With room on the right, nothing is held at the edge; in a window too narrow for it, some are.
+      if (width === 1600) expect(held).toBe(0);
+      if (width === 900) expect(held).toBeGreaterThan(0);
+      await e.close();
+    });
+  }
+
+  it("hides the browser's caret, and the drawn one while another window is in front or something else has the focus", async () => {
     const e = await openEditor(text, "markdown", { settings: { general: { columnWidth: "narrow" } } });
     await e.page.locator(".cm-content").focus();
-    const wraps = await wrapsOf(e);
     expect(await e.page.evaluate(() => getComputedStyle(document.querySelector(".cm-content")!).caretColor)).toBe("rgba(0, 0, 0, 0)");
-    let pastEdge = 0;
-    for (const n of wraps.filter((n) => text.slice(n - 2, n) === "  ")) {
-      for (const [head, side] of [[n - 1, -1], [n, -1], [n, 1]] as const) {
-        const r = await e.page.evaluate(async ([head, side]) => {
-          const v = (window as any).highwaterTest.view;
-          const S = v.state.selection.constructor;
-          v.dispatch({ selection: S.create([S.cursor(head, side)]), scrollIntoView: true });
-          await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
-          const drawn = document.querySelector(".hw-caret")!.getBoundingClientRect();
-          const want = v.coordsAtPos(head, side);
-          const content = v.contentDOM.getBoundingClientRect();
-          const edge = content.right - parseFloat(getComputedStyle(v.contentDOM).paddingRight);
-          return { drawn: [Math.round(drawn.left), Math.round(drawn.top)], want: [Math.round(want.left), Math.round(want.top)], past: drawn.left > edge + 1 };
-        }, [head, side]);
-        expect(Math.abs(r.drawn[0]! - r.want[0]!), `${head} ${side}`).toBeLessThanOrEqual(1);
-        expect(r.drawn[1]).toBe(r.want[1]);
-        if (r.past) pastEdge++;
-      }
-    }
-    expect(pastEdge).toBeGreaterThan(0);
+    await e.select(40);
+    await e.page.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))));
     // Not while another window is in front.
     const hidden = () => e.page.evaluate(() => getComputedStyle(document.querySelector(".hw-carets")!).display === "none");
     expect(await hidden()).toBe(false);
